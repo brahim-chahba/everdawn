@@ -1,0 +1,162 @@
+import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { authorize } from "./policy.js";
+import { checkpoint, execute, git } from "./workspace.js";
+
+const sandboxScript = fileURLToPath(new URL("./sandbox.sh", import.meta.url));
+const mutating = new Set(["patch", "write", "move", "remove", "exec", "test", "checkpoint"]);
+const ignored = new Set([".git", "node_modules"]);
+
+async function safePath(root, relative, allowMissing = false) {
+  if (typeof relative !== "string" || path.isAbsolute(relative)) throw new Error("Path must be relative");
+  const rootPath = path.resolve(root);
+  const target = path.resolve(rootPath, relative);
+  if (target !== rootPath && !target.startsWith(`${rootPath}${path.sep}`)) throw new Error("Path escapes workspace");
+  const parts = path.relative(rootPath, target).split(path.sep).filter(Boolean);
+  let cursor = rootPath;
+  for (let index = 0; index < parts.length; index += 1) {
+    cursor = path.join(cursor, parts[index]);
+    try {
+      if ((await lstat(cursor)).isSymbolicLink()) throw new Error(`Symlink path denied: ${relative}`);
+    } catch (error) {
+      if (error.code === "ENOENT" && (allowMissing || index < parts.length)) break;
+      throw error;
+    }
+  }
+  return target;
+}
+
+async function walk(root, relative = ".", output = []) {
+  const directory = await safePath(root, relative);
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    if (ignored.has(entry.name) || entry.isSymbolicLink()) continue;
+    const item = path.posix.join(relative.replaceAll("\\", "/"), entry.name).replace(/^\.\//, "");
+    output.push({ path: item, type: entry.isDirectory() ? "directory" : "file" });
+    if (entry.isDirectory()) await walk(root, item, output);
+    if (output.length >= 2000) break;
+  }
+  return output;
+}
+
+function limited(text, max = 64 * 1024) {
+  return text.length > max ? `${text.slice(0, max)}\n...[truncated]` : text;
+}
+
+export class ToolRunner {
+  constructor(run, context = {}) {
+    this.run = run;
+    this.context = context;
+  }
+
+  async invoke(tool, args = {}, call = {}) {
+    const operationId = call.operationId;
+    if (mutating.has(tool) && operationId) {
+      const events = await this.run.log.read();
+      const request = events.find((event) => event.type === "tool.request" && event.data.operationId === operationId);
+      const result = events.find((event) => event.type === "tool.result" && event.data.operationId === operationId);
+      if (request && (request.data.tool !== tool || JSON.stringify(request.data.args) !== JSON.stringify(args))) {
+        throw new Error(`Operation ID conflict: ${operationId}`);
+      }
+      if (result) return { ...result.data.result, deduplicated: true };
+      if (request) throw new Error(`Operation ID has an incomplete prior attempt: ${operationId}`);
+    }
+    const decision = authorize(this.run.profile, tool, args, this.context);
+    await this.run.log.append("policy.decision", { profile: this.run.profile, tool, operationId, ...decision });
+    if (!decision.allowed) throw new Error(decision.reason);
+    await this.run.log.append("tool.request", { tool, args, operationId });
+    try {
+      const result = await this[tool](args);
+      await this.run.log.append("tool.result", { tool, operationId, result });
+      return result;
+    } catch (error) {
+      await this.run.log.append("tool.error", { tool, operationId, error: error.message });
+      throw error;
+    }
+  }
+
+  async list(args) {
+    return { entries: await walk(this.run.workspace, args.path ?? ".") };
+  }
+
+  async search(args) {
+    if (typeof args.query !== "string" || !args.query) throw new Error("query is required");
+    const matches = [];
+    for (const entry of (await walk(this.run.workspace, args.path ?? ".")).filter((item) => item.type === "file")) {
+      let text;
+      try { text = await readFile(await safePath(this.run.workspace, entry.path), "utf8"); } catch { continue; }
+      text.split("\n").forEach((line, index) => {
+        if (line.includes(args.query) && matches.length < 200) matches.push({ path: entry.path, line: index + 1, text: line.slice(0, 500) });
+      });
+      if (matches.length >= 200) break;
+    }
+    return { matches };
+  }
+
+  async read(args) {
+    const text = await readFile(await safePath(this.run.workspace, args.path), "utf8");
+    const start = Math.max(1, Number(args.start ?? 1));
+    const end = Math.max(start, Number(args.end ?? start + 399));
+    return { path: args.path, start, end, content: text.split("\n").slice(start - 1, end).join("\n") };
+  }
+
+  async patch(args) {
+    if (typeof args.old !== "string" || typeof args.new !== "string" || !args.old) throw new Error("patch requires non-empty old and string new");
+    const file = await safePath(this.run.workspace, args.path);
+    const text = await readFile(file, "utf8");
+    const first = text.indexOf(args.old);
+    if (first < 0 || text.indexOf(args.old, first + 1) >= 0) throw new Error("old text must match exactly once");
+    await writeFile(file, text.replace(args.old, args.new));
+    return { path: args.path, changed: true };
+  }
+
+  async write(args) {
+    if (typeof args.content !== "string") throw new Error("content must be a string");
+    const file = await safePath(this.run.workspace, args.path, true);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, args.content, { flag: args.createOnly ? "wx" : "w" });
+    return { path: args.path, bytes: Buffer.byteLength(args.content) };
+  }
+
+  async move(args) {
+    const from = await safePath(this.run.workspace, args.from);
+    const to = await safePath(this.run.workspace, args.to, true);
+    await mkdir(path.dirname(to), { recursive: true });
+    await rename(from, to);
+    return { from: args.from, to: args.to };
+  }
+
+  async remove(args) {
+    const target = await safePath(this.run.workspace, args.path);
+    if (target === this.run.workspace) throw new Error("Cannot remove workspace root");
+    await rm(target, { recursive: args.recursive === true, force: false });
+    return { path: args.path, removed: true };
+  }
+
+  async exec(args) {
+    if (!Array.isArray(args.command) || args.command.length === 0 || args.command.some((part) => typeof part !== "string")) throw new Error("command must be a non-empty string array");
+    const network = args.network === true ? "allow" : "deny";
+    const result = await execute("sh", [sandboxScript, this.run.workspace, network, ...args.command]);
+    return { code: result.code, signal: result.signal, stdout: limited(result.stdout), stderr: limited(result.stderr), network };
+  }
+
+  async test(args) {
+    return this.exec({ ...args, network: false });
+  }
+
+  async diff() {
+    return {
+      status: await git(this.run.workspace, ["status", "--short"]),
+      diff: limited(await git(this.run.workspace, ["diff", "--binary", "HEAD"]), 100_000),
+    };
+  }
+
+  async checkpoint(args) {
+    return { checkpoint: await checkpoint(this.run, args.reason ?? "tool") };
+  }
+
+  async history(args) {
+    const events = await this.run.log.read();
+    return { events: events.slice(-Math.min(Number(args.limit ?? 50), 200)) };
+  }
+}

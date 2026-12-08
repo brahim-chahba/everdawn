@@ -1,0 +1,134 @@
+import { randomBytes } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { EventLog } from "./event-log.js";
+import { assertProvider } from "./providers.js";
+import { PROFILES } from "./policy.js";
+
+export function homeDirectory() {
+  return path.resolve(process.env.EVERDAWN_HOME ?? ".everdawn");
+}
+
+export function execute(command, args, options = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { encoding: "utf8", ...options });
+    let stdout = "";
+    let stderr = "";
+    child.stdout?.on("data", (chunk) => { stdout += chunk; });
+    child.stderr?.on("data", (chunk) => { stderr += chunk; });
+    child.on("error", reject);
+    child.on("close", (code, signal) => resolve({ code, signal, stdout, stderr }));
+  });
+}
+
+async function git(cwd, args, check = true) {
+  const result = await execute("git", args, { cwd });
+  if (check && result.code !== 0) throw new Error(result.stderr.trim() || `git ${args[0]} failed`);
+  return result.stdout.trimEnd();
+}
+
+function runId() {
+  return `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomBytes(3).toString("hex")}`;
+}
+
+export async function loadRun(id, home = homeDirectory()) {
+  const directory = path.join(home, "runs", id);
+  const metadata = JSON.parse(await readFile(path.join(directory, "run.json"), "utf8"));
+  return {
+    ...metadata,
+    directory,
+    workspace: path.join(directory, "workspace"),
+    log: new EventLog(path.join(directory, "events.jsonl")),
+  };
+}
+
+export async function createRun(source, profile, provider, home = homeDirectory()) {
+  if (!PROFILES[profile]) throw new Error(`Unknown profile: ${profile}`);
+  assertProvider(provider);
+  const sourceRoot = await git(source, ["rev-parse", "--show-toplevel"]);
+  const baseHead = await git(sourceRoot, ["rev-parse", "HEAD"]);
+  const id = runId();
+  const directory = path.join(home, "runs", id);
+  const workspace = path.join(directory, "workspace");
+  await mkdir(directory, { recursive: true });
+  const clone = await execute("git", ["clone", "--no-local", "--quiet", sourceRoot, workspace]);
+  if (clone.code !== 0) throw new Error(clone.stderr.trim() || "git clone failed");
+  await git(workspace, ["config", "user.name", "Everdawn"]);
+  await git(workspace, ["config", "user.email", "everdawn@local"]);
+  await writeFile(path.join(directory, "run.json"), `${JSON.stringify({ id, source: sourceRoot, profile, baseHead }, null, 2)}\n`, { mode: 0o600 });
+  const run = await loadRun(id, home);
+  await run.log.append("run.created", { id, source: sourceRoot, profile, provider, baseHead });
+  await checkpoint(run, "baseline");
+  return run;
+}
+
+export async function currentProvider(run) {
+  const events = await run.log.read();
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    if (events[index].type === "provider.switch") return events[index].data.to;
+    if (events[index].type === "run.created") return events[index].data.provider;
+  }
+  throw new Error("Run has no provider");
+}
+
+export async function checkpoint(run, reason = "manual") {
+  const oldIndex = await git(run.workspace, ["write-tree"]);
+  try {
+    await git(run.workspace, ["add", "-A"]);
+    const tree = await git(run.workspace, ["write-tree"]);
+    const parent = await git(run.workspace, ["rev-parse", "HEAD"]);
+    const commit = await git(run.workspace, ["commit-tree", tree, "-p", parent, "-m", `Everdawn checkpoint: ${reason}`]);
+    const status = await git(run.workspace, ["status", "--short"]);
+    await run.log.append("checkpoint.created", { commit, tree, reason, status });
+    return commit;
+  } finally {
+    await git(run.workspace, ["read-tree", oldIndex]);
+  }
+}
+
+export async function switchProvider(run, next) {
+  assertProvider(next);
+  const previous = await currentProvider(run);
+  if (previous === next) return { from: previous, to: next, changed: false };
+  const checkpointId = await checkpoint(run, `before switch ${previous} -> ${next}`);
+  await run.log.append("provider.switch", { from: previous, to: next, checkpoint: checkpointId });
+  return { from: previous, to: next, checkpoint: checkpointId, changed: true };
+}
+
+export async function rollback(run, checkpointId) {
+  const events = await run.log.read();
+  const checkpoints = events.filter((event) => event.type === "checkpoint.created");
+  const target = checkpointId
+    ? checkpoints.find((event) => event.data.commit === checkpointId)
+    : checkpoints[0];
+  if (!target) throw new Error("Checkpoint not found");
+  await git(run.workspace, ["clean", "-fdx"]);
+  await git(run.workspace, ["read-tree", "--reset", "-u", target.data.commit]);
+  await git(run.workspace, ["reset", "--mixed", "HEAD"]);
+  await run.log.append("rollback.completed", { checkpoint: target.data.commit });
+  return target.data.commit;
+}
+
+export async function observableState(run) {
+  const [events, provider, status, diff, head] = await Promise.all([
+    run.log.read(),
+    currentProvider(run),
+    git(run.workspace, ["status", "--short"]),
+    git(run.workspace, ["diff", "--binary", "HEAD"]),
+    git(run.workspace, ["rev-parse", "HEAD"]),
+  ]);
+  const publicEvents = events.slice(-30).map(({ seq, time, type, data, hash }) => ({ seq, time, type, data, hash }));
+  return {
+    run: run.id,
+    profile: run.profile,
+    provider,
+    baseHead: run.baseHead,
+    head,
+    status,
+    diff: diff.slice(0, 100_000),
+    recentEvents: publicEvents,
+  };
+}
+
+export { git };

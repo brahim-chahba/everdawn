@@ -1,0 +1,64 @@
+#!/usr/bin/env node
+import { readdir } from "node:fs/promises";
+import path from "node:path";
+import { runAgent } from "./agent.js";
+import { ToolRunner } from "./tools.js";
+import { createRun, homeDirectory, loadRun, observableState, rollback, switchProvider } from "./workspace.js";
+
+function option(args, name, fallback) {
+  const index = args.indexOf(name);
+  return index < 0 ? fallback : args[index + 1];
+}
+
+function positional(args) {
+  const values = [];
+  for (let index = 0; index < args.length; index += 1) {
+    if (args[index].startsWith("--")) index += args[index] === "--approve-network" ? 0 : 1;
+    else values.push(args[index]);
+  }
+  return values;
+}
+
+function output(value) {
+  process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
+}
+
+function usage() {
+  return `Everdawn\n\nCommands:\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider codex|claude|cloud|local]\n  run <run-id> <task> [--max-steps N]\n  switch <run-id> <provider>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n`;
+}
+
+async function main(argv) {
+  const command = argv[0];
+  const args = argv.slice(1);
+  const values = positional(args);
+  if (!command || command === "help" || command === "--help") {
+    process.stdout.write(usage());
+    return;
+  }
+  if (command === "create") {
+    const run = await createRun(path.resolve(values[0] ?? "."), option(args, "--profile", "edit"), option(args, "--provider", "codex"));
+    output({ id: run.id, workspace: run.workspace, profile: run.profile });
+    return;
+  }
+  if (command === "runs") {
+    let ids = [];
+    try { ids = await readdir(path.join(homeDirectory(), "runs")); } catch (error) { if (error.code !== "ENOENT") throw error; }
+    output({ runs: ids.sort() });
+    return;
+  }
+  const run = await loadRun(values[0]);
+  const context = { approveNetwork: command === "tool" && args.includes("--approve-network") };
+  const tools = new ToolRunner(run, context);
+  if (command === "switch") output(await switchProvider(run, values[1]));
+  else if (command === "tool") output(await tools.invoke(values[1], JSON.parse(values[2] ?? "{}"), { operationId: option(args, "--operation-id") }));
+  else if (command === "run") output(await runAgent(run, tools, values.slice(1).join(" "), { maxSteps: Number(option(args, "--max-steps", 20)) }));
+  else if (command === "status") output(await observableState(run));
+  else if (command === "history") output(await tools.invoke("history", { limit: Number(option(args, "--limit", 50)) }));
+  else if (command === "rollback") output({ checkpoint: await rollback(run, values[1]) });
+  else throw new Error(`Unknown command: ${command}`);
+}
+
+main(process.argv.slice(2)).catch((error) => {
+  process.stderr.write(`${JSON.stringify({ error: error.message })}\n`);
+  process.exitCode = 1;
+});
