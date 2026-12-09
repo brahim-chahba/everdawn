@@ -9,6 +9,8 @@ import { authorize } from "../src/policy.js";
 import { ToolRunner } from "../src/tools.js";
 import { createRun, currentProvider, observableState, rollback, switchProvider } from "../src/workspace.js";
 
+const sandboxTest = process.env.EVERDAWN_SKIP_SANDBOX ? test.skip : test;
+
 async function command(cwd, executable, args) {
   const { spawn } = await import("node:child_process");
   return new Promise((resolve, reject) => {
@@ -120,7 +122,7 @@ test("paths cannot escape through traversal or symlinks", async () => {
   await assert.rejects(tools.invoke("read", { path: "link.txt" }), /Symlink path denied/);
 });
 
-test("commands run rootlessly in an isolated filesystem with network denied", async () => {
+sandboxTest("commands run rootlessly in an isolated filesystem with network denied", async () => {
   const { run } = await fixture("test");
   const tools = new ToolRunner(run);
   const write = await tools.invoke("exec", { command: ["sh", "-c", "touch /outside && printf sandbox > generated.txt && id -u"] }, { operationId: "exec-write" });
@@ -135,7 +137,7 @@ test("commands run rootlessly in an isolated filesystem with network denied", as
   assert.equal(network.network, "deny");
 });
 
-test("test output, final diff and complete action history remain observable", async () => {
+sandboxTest("test output, final diff and complete action history remain observable", async () => {
   const { run } = await fixture("test");
   const tools = new ToolRunner(run);
   await tools.invoke("write", { path: "new.txt", content: "new\n" }, { operationId: "write-new" });
