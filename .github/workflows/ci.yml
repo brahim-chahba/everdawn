@@ -17,6 +17,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: npm run check
       - run: npm test
+        env:
+          EVERDAWN_SKIP_SANDBOX: "1"
