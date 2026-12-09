@@ -1,7 +1,7 @@
 ## Active pre-alignment
 
-- **Agent/status:** mib — in progress
-- **Task:** Preserve the current Everdawn state in a new private GitHub repository.
-- **Plan:** Audit committed content, strengthen `.gitignore`, validate, then create and push the private repository.
-- **Scope:** Keep source, tests, handoff, reimplementation guide, and project vault; exclude dependencies, secrets, and generated runtime data.
-- **Checkpoint:** Verify GitHub privacy and the pushed default branch.
+- **Agent/status:** mib — completed
+- **Task:** Review the private baseline and continue with the next verified development improvement.
+- **Result:** Added Ubuntu/Node 22 CI for install, syntax checks, and all seven tests; local checks pass.
+- **Scope:** No runtime behavior or dependencies changed.
+- **Checkpoint:** Next gate is live provider validation; required provider credentials/config are not set here.
