@@ -15,7 +15,7 @@ Extensions (skills, hooks, later MCP servers) are **untrusted until proven other
 | Slice | Scope | Runs extension code? | State |
 |---|---|---|---|
 | 1 | Manifest + digest pinning, CLI-only registration | No | **Done** |
-| 2 | Capability scopes: tool calls checked against the active extension; it can only narrow the run's profile | No | Next |
+| 2 | Capability scopes: tool calls checked against the active extension; it can only narrow the run's profile | No | **Done** |
 | 3 | `SKILL.md` into the prompt, marked untrusted with its origin visible | No | — |
 | 4 | MCP client, then hooks (sandboxed) | Yes, sandboxed | — |
 
@@ -55,6 +55,22 @@ node src/cli.js extension add <run-id> <dir>    # validate, verify digest, recor
 ```
 
 Evidence: `test/extensions.test.js` (5 tests). Found during the slice: the first digest design excluded the manifest, so capabilities could be widened without breaking the pin; fixed and covered by a test.
+
+## Slice 2 — capability scopes
+
+Registering an extension narrows the run. Each tool call passes the profile first, then **every** registered extension (intersection):
+
+| Tool | Checked against |
+|---|---|
+| `read` | `filesystem.read` glob matches the file |
+| `list`, `search`, `diff` | `filesystem.read` has a `<dir>/**` glob covering the whole subtree |
+| `write`, `patch`, `move` (both ends) | `filesystem.write`; approval `filesystem.write` if required |
+| `remove` | `filesystem.write` (subtree if recursive); approval `filesystem.remove` if required |
+| `exec`, `test` | program basename in `commands`; approval `commands.exec` if required |
+| `exec` with network | non-empty `network.allow`; approval `network` if required (hosts not filtered — row 8) |
+| `history`, `checkpoint` | not restricted |
+
+Approvals come only from a human: `node src/cli.js tool <run> remove '{"path":"src/x.js"}' --approve filesystem.remove`. Agent runs never receive approvals. `secrets` is recorded but not enforced: Everdawn has no secret mechanism yet. Evidence: 5 tests in `test/extensions.test.js`.
 
 ## Open items
 
