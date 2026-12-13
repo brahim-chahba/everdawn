@@ -15,11 +15,11 @@ status: active
 | 3. First build | Implemented; external provider E2E pending | [[01 - First Build Vertical Slice]] | Built and locally verified the minimum harness slice. |
 | 4. Provider contract validation | In progress | [[04 - Provider Contract Validation]] | SubQ, Codex, and Claude are healthy and live-validated; Claude ↔ cloud and Claude ↔ Codex checkpoint continuation passed. Local-provider configuration is the final open validation. |
 | 5. Hardening and release baseline | Complete (egress accepted risk) | [[05 - Hardening and Release Baseline]] | Git-config escape closed, RAM disk quota, nested-repo-safe checkpoints, unforgeable stop reasons, agent network guard; matrix closed. |
-| 6. Extensibility | In progress (slice 1 of 4 done) | [[06 - Extensibility]] | Extension manifest + digest pinning (contents and manifest), strict validation, CLI-only registration. Next: capability scopes. |
+| 6. Extensibility | In progress (slices 1–4a of 5 done) | [[06 - Extensibility]] | Manifest + digest pinning, capability scopes, fenced untrusted skills, sandboxed MCP client. Next: sandboxed lifecycle hooks. |
 
 ## Current position
 
-Stage 5 is complete (egress for human-approved commands is an owner-accepted risk). Stage 6 slice 1 is done: extensions are validated strictly, pinned by a digest over their files and manifest, and registered only through the CLI. Full suite 33/33 with real namespaces. Next: slice 2, capability scopes. Local-provider validation (Stage 4) is deferred by the owner.
+Stage 5 is complete (egress for human-approved commands is an owner-accepted risk). Stage 6 slices 1–4a are done: extensions are pinned, narrow the run through capability scopes, reach the prompt only as fenced untrusted text, and their MCP servers run only inside the sandbox. Full suite 45/45 with real namespaces. Next: slice 4b, sandboxed lifecycle hooks. Local-provider validation (Stage 4) is deferred by the owner.
 
 ## Note convention
 

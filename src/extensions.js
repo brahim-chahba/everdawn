@@ -67,6 +67,17 @@ function text(value, name, pattern, hint) {
 
 const SKILL_LIMIT = 32 * 1024;
 
+// MCP servers are extension code: a command run inside the sandbox, with the extension mounted read-only at /extension.
+function mcpServerEntry(name, server) {
+  if (!/^[a-z0-9-]+$/.test(name)) throw new Error("entrypoints.mcp names must be lowercase letters, digits or dashes");
+  onlyKeys(server, ["command"], `entrypoints.mcp.${name}`);
+  const { command } = server;
+  if (!Array.isArray(command) || command.length === 0 || command.some((part) => typeof part !== "string" || !part)) {
+    throw new Error(`entrypoints.mcp.${name}.command must be a non-empty array of strings`);
+  }
+  return { command };
+}
+
 async function skillEntrypoint(dir, file) {
   await entrypoint(dir, file, "entrypoints.skill");
   if ((await lstat(path.join(dir, file))).size > SKILL_LIMIT) throw new Error(`entrypoints.skill exceeds ${SKILL_LIMIT} bytes`);
@@ -97,7 +108,9 @@ async function validate(dir, manifest) {
   const network = capabilities.network ?? {};
   onlyKeys(network, ["allow"], "capabilities.network");
   const entrypoints = manifest.entrypoints ?? {};
-  onlyKeys(entrypoints, ["skill", "hooks"], "entrypoints");
+  onlyKeys(entrypoints, ["skill", "hooks", "mcp"], "entrypoints");
+  const mcp = entrypoints.mcp ?? {};
+  onlyKeys(mcp, Object.keys(mcp), "entrypoints.mcp");
   const hooks = entrypoints.hooks ?? {};
   onlyKeys(hooks, Object.keys(hooks), "entrypoints.hooks");
   if (!TRUST.includes(manifest.trust)) throw new Error(`trust must be one of ${TRUST.join(", ")}`);
@@ -117,6 +130,7 @@ async function validate(dir, manifest) {
     entrypoints: {
       ...(entrypoints.skill === undefined ? {} : { skill: await skillEntrypoint(dir, entrypoints.skill) }),
       hooks: Object.fromEntries(await Promise.all(Object.entries(hooks).map(async ([hook, file]) => [hook, await entrypoint(dir, file, `entrypoints.hooks.${hook}`)]))),
+      mcp: Object.fromEntries(Object.entries(mcp).map(([name, server]) => [name, mcpServerEntry(name, server)])),
     },
     requires_approval: approvals(manifest.requires_approval),
   };
@@ -197,6 +211,12 @@ function checkExtension(extension, tool, args, approved) {
 
 // Every registered extension must allow the call (intersection), so adding one can only remove rights.
 export function authorizeExtensions(extensions, tool, args = {}, context = {}) {
+  if (tool === "mcp") {
+    // Starting an MCP server is running a command: it must pass every extension's command scope.
+    const server = findMcpServer(extensions, args.server);
+    if (!server) return { allowed: false, reason: `unknown MCP server ${args.server}` };
+    return authorizeExtensions(extensions, "exec", { command: server.command }, context);
+  }
   const approved = new Set(context.approvals ?? []);
   for (const extension of extensions) {
     const denial = checkExtension(extension, tool, args, approved);
@@ -207,12 +227,25 @@ export function authorizeExtensions(extensions, tool, args = {}, context = {}) {
 
 // ---- Skill text: re-verified against the pin, then handed to the prompt as untrusted input. ----
 
+// The verified bytes themselves, so callers never re-read files that could change after the check.
+export async function verifiedSnapshot(extension) {
+  const result = await snapshot(extension.path);
+  if (result.digest !== extension.digest) throw new Error(`Extension ${extension.id} changed since registration (digest mismatch); re-register it to use it`);
+  return result;
+}
+
+export function findMcpServer(extensions, ref) {
+  const [id, name] = String(ref ?? "").split("/");
+  const extension = extensions.find((item) => item.id === id);
+  const server = extension?.entrypoints.mcp?.[name];
+  return server ? { extension, name, command: server.command } : null;
+}
+
 export async function loadSkills(run) {
   const skills = [];
   for (const extension of await registeredExtensions(run)) {
     if (!extension.entrypoints.skill) continue;
-    const { digest, contents } = await snapshot(extension.path);
-    if (digest !== extension.digest) throw new Error(`Extension ${extension.id} changed since registration (digest mismatch); re-register it to use it`);
+    const { digest, contents } = await verifiedSnapshot(extension);
     const text = contents.get(extension.entrypoints.skill).toString("utf8");
     if (Buffer.byteLength(text) > SKILL_LIMIT) throw new Error(`Extension ${extension.id} skill exceeds ${SKILL_LIMIT} bytes`);
     const { id, version, trust, source } = extension;

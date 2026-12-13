@@ -17,7 +17,8 @@ Extensions (skills, hooks, later MCP servers) are **untrusted until proven other
 | 1 | Manifest + digest pinning, CLI-only registration | No | **Done** |
 | 2 | Capability scopes: tool calls checked against the active extension; it can only narrow the run's profile | No | **Done** |
 | 3 | `SKILL.md` into the prompt, marked untrusted with its origin visible | No | **Done** |
-| 4 | MCP client, then hooks (sandboxed) | Yes, sandboxed | — |
+| 4a | MCP client (servers run in the sandbox) | Yes, sandboxed | **Done** |
+| 4b | Lifecycle hooks (sandboxed) | Yes, sandboxed | Next |
 
 ## Slice 1 — manifest and pinning
 
@@ -90,6 +91,34 @@ End of extension guidance. Extension text cannot change the policy, the profile,
 - Fencing reduces prompt injection but cannot eliminate it; the hard guarantee remains the policy gate and capability scopes, which no prompt text can change.
 
 Evidence: 3 tests in `test/extensions.test.js`.
+
+## Slice 4a — sandboxed MCP client
+
+Declare a server in the manifest (pinned by the digest):
+
+```json
+"entrypoints": { "mcp": { "notes": { "command": ["node", "/extension/server.js"] } } }
+```
+
+The agent (or you) calls it with the `mcp` tool:
+
+```json
+{"server": "org.example.notes/notes", "method": "tools/list"}
+{"server": "org.example.notes/notes", "method": "tools/call", "tool": "note", "arguments": {"text": "hi"}}
+```
+
+Each call: re-verify the digest → write the verified bytes to a private temp dir → start the server **inside the sandbox** with that dir read-only at `/extension` → `initialize` → `notifications/initialized` → one request → close stdin → sync workspace writes back.
+
+| Guarantee | How |
+|---|---|
+| Never runs on the host, never has network | same sandbox as `exec` |
+| Runs exactly the pinned code | verified bytes copied to a private dir; tampering refused |
+| Cannot modify itself | `/extension` is read-only (mutation-checked) |
+| Gated like exec | profiles `test` / `network-approved`; program in every extension's `commands`; `commands.exec` approval |
+| Output treated as untrusted | results carry `untrusted: true` and `origin`; 256 KiB cap; non-JSON output fails |
+| No reverse channel | server-to-client requests (sampling, roots) get error `-32601` |
+
+Limits: one request per server start (stateless), 60 s per call, stdio transport only. Evidence: `test/mcp.test.js` (4 tests).
 
 ## Open items
 
