@@ -55,7 +55,7 @@ agent asks: exec ["npm","test"]
 | Network namespace | `unshare --net` (unless `network-approved` + explicit approval) | Exfiltration, downloading payloads, cloud metadata (`169.254.169.254`) |
 | Clean environment | `env -i` | Leaking API keys and tokens from environment variables |
 | Capabilities | `setpriv --bounding-set=-all --no-new-privs` | `mount`, `mknod`, setuid tricks |
-| Resource limits | `prlimit`, `timeout -s KILL 60` | CPU 60 s, memory 2 GiB, one file 64 MiB, 256 open files, 256 processes, 60 s wall time |
+| Resource limits | `prlimit`, `timeout -s KILL` | CPU 60 s (hard 61 s), memory 2 GiB, one file 64 MiB, 256 open files, 256 processes, 60 s wall time |
 | Output cap | `limited()` in `src/tools.js` | Flooding the agent or the log (64 KiB per stream) |
 | Read-only `.git` + host git hardening | bind mount + `git -c core.fsmonitor=false` | Planting git config that the **host** would execute (the 2026-12-13 fix) |
 | **Capped RAM workspace** | size-limited `tmpfs` | **Filling the host disk** |
@@ -72,18 +72,28 @@ Why not cap the disk directly: a size-capped *disk* mount (loop device, quotas) 
 
 ## Outcomes
 
-| What the command did | Exit code | Real workspace |
-|---|---|---|
-| Succeeded | its own (0) | Changes copied back |
-| Failed normally (e.g. tests fail) | its own (e.g. 1) | Changes copied back |
-| Timed out / killed | its own (e.g. 137) | Changes copied back, so partial work is kept |
-| **Hit the quota** | **122** + `sandbox: workspace quota exceeded` | **Nothing copied back**, so the workspace is unchanged |
+Every `exec`/`test` result and its `tool.result` event carry a `stopReason`, so the history says *why* a command ended, not just a number.
+
+- **Why not just the exit code:** a wall-clock timeout and a self-inflicted `kill -9` both give 137. The sandbox measures elapsed time itself, outside the command, and only calls it `timeout` if the limit really passed.
+- **Why it cannot be faked:** the reason travels on a private channel (file descriptor 3) that is closed before the command starts. Printing "timeout" to stdout or stderr changes nothing.
+
+| What happened | `stopReason` | Exit code | Real workspace |
+|---|---|---|---|
+| Finished (success or normal failure, e.g. tests fail) | `exit` | its own (0, 1, …) | Changes copied back |
+| Ran past the wall-clock limit (60 s) | `timeout` | 137 | Changes copied back, so partial work is kept |
+| Used more than 60 s of CPU | `cpu-limit` | 152 | Changes copied back |
+| Wrote a single file over 64 MiB | `file-size-limit` | 153 | Changes copied back |
+| Killed by SIGKILL before the time limit (e.g. memory killer, itself) | `killed` | 137 | Changes copied back |
+| Crashed or killed by another signal (e.g. segfault) | `signal` | 128 + signal | Changes copied back |
+| **Hit the quota** | `quota` | **122** + `sandbox: workspace quota exceeded` | **Nothing copied back**, so the workspace is unchanged |
+| Sandbox could not start (bad setting, missing tool) | `sandbox-error` | non-zero | Untouched |
 
 ## Settings
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `EVERDAWN_SANDBOX_QUOTA_MB` | `512` | Extra space a command may use (whole MiB) |
+| `EVERDAWN_SANDBOX_TIMEOUT_S` | `60` | Wall-clock limit per command (whole seconds, at least 1) |
 
 Requires `rsync` on the host (`sandbox: rsync is required`, exit 69, if missing).
 
