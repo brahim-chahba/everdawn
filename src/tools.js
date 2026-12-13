@@ -1,12 +1,13 @@
 import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { authorizeExtensions, registeredExtensions } from "./extensions.js";
+import { authorizeExtensions, findMcpServer, registeredExtensions } from "./extensions.js";
+import { callMcp } from "./mcp.js";
 import { authorize } from "./policy.js";
 import { checkpoint, execute, git } from "./workspace.js";
 
 const sandboxScript = fileURLToPath(new URL("./sandbox.sh", import.meta.url));
-const mutating = new Set(["patch", "write", "move", "remove", "exec", "test", "checkpoint"]);
+const mutating = new Set(["patch", "write", "move", "remove", "exec", "test", "checkpoint", "mcp"]);
 const ignored = new Set([".git", "node_modules"]);
 
 async function safePath(root, relative, allowMissing = false) {
@@ -148,6 +149,17 @@ export class ToolRunner {
     const result = await execute("sh", [sandboxScript, this.run.workspace, network, ...args.command], { stdio: ["pipe", "pipe", "pipe", "pipe"] });
     const stopReason = result.status.trim() || "sandbox-error";
     return { code: result.code, signal: result.signal, stopReason, stdout: limited(result.stdout), stderr: limited(result.stderr), network };
+  }
+
+  // MCP server output is third-party data: always labelled untrusted with its origin.
+  async mcp(args) {
+    if (!["tools/list", "tools/call"].includes(args.method)) throw new Error("method must be tools/list or tools/call");
+    const server = findMcpServer(await registeredExtensions(this.run), args.server);
+    if (!server) throw new Error(`unknown MCP server ${args.server}`);
+    if (args.method === "tools/call" && (typeof args.tool !== "string" || !args.tool)) throw new Error("tools/call requires a tool name");
+    const params = args.method === "tools/call" ? { name: args.tool, arguments: args.arguments ?? {} } : {};
+    const { result, stopReason } = await callMcp(this.run.workspace, server, args.method, params);
+    return { untrusted: true, origin: `${server.extension.id}@${server.extension.version}/${server.name}`, stopReason, result };
   }
 
   async test(args) {

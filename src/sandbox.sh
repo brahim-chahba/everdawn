@@ -10,6 +10,8 @@ quota_mb=${EVERDAWN_SANDBOX_QUOTA_MB:-512}
 case $quota_mb in ""|*[!0-9]*) echo "sandbox: EVERDAWN_SANDBOX_QUOTA_MB must be a whole number" >&2; exit 64;; esac
 timeout_s=${EVERDAWN_SANDBOX_TIMEOUT_S:-60}
 case $timeout_s in ""|*[!0-9]*|0) echo "sandbox: EVERDAWN_SANDBOX_TIMEOUT_S must be a positive whole number" >&2; exit 64;; esac
+extension_dir=${EVERDAWN_SANDBOX_EXTENSION_DIR:-}
+[ -z "$extension_dir" ] || [ -d "$extension_dir" ] || { echo "sandbox: EVERDAWN_SANDBOX_EXTENSION_DIR must be a directory" >&2; exit 64; }
 
 root=$(mktemp -d "${TMPDIR:-/tmp}/everdawn-sandbox.XXXXXX")
 cleanup() { rm -rf "$root"; }
@@ -26,7 +28,8 @@ unshare --user --map-root-user --mount --pid --fork $net_args sh -eu -c '
   workspace=$2
   quota_mb=$3
   timeout_s=$4
-  shift 4
+  extension_dir=$5
+  shift 5
   # The stop reason goes to fd 3, which the command never receives, so it cannot be forged.
   report() { { echo "$1" >&3; } 2>/dev/null || true; }
   mount -t tmpfs -o mode=755 tmpfs "$root"
@@ -46,6 +49,12 @@ unshare --user --map-root-user --mount --pid --fork $net_args sh -eu -c '
     mkdir "$root/workspace/.git"
     mount --bind "$workspace/.git" "$root/workspace/.git"
     mount -o remount,bind,ro "$root/workspace/.git"
+  fi
+  # MCP servers: the verified extension files, read-only at /extension (never inside the workspace).
+  if [ -n "$extension_dir" ]; then
+    mkdir "$root/extension"
+    mount --bind "$extension_dir" "$root/extension"
+    mount -o remount,bind,ro "$root/extension"
   fi
   mount -t tmpfs -o mode=1777 tmpfs "$root/tmp"
   mount -t proc proc "$root/proc"
@@ -83,4 +92,4 @@ unshare --user --map-root-user --mount --pid --fork $net_args sh -eu -c '
   fi
   rsync -rlpt --delete --exclude=/.git "$root/workspace/" "$workspace/"
   exit "$code"
-' sh "$root" "$workspace" "$quota_mb" "$timeout_s" "$@"
+' sh "$root" "$workspace" "$quota_mb" "$timeout_s" "$extension_dir" "$@"
