@@ -1,4 +1,5 @@
 import { callProvider } from "./providers.js";
+import { normalizedProviderFailure } from "./provider-health.js";
 import { observableState } from "./workspace.js";
 
 function parseDecision(text) {
@@ -20,8 +21,24 @@ export async function runAgent(run, tools, task, options = {}) {
   const maxSteps = options.maxSteps ?? 20;
   for (let step = 1; step <= maxSteps; step += 1) {
     const state = await observableState(run);
-    const raw = await providerCall(state.provider, promptFor(task, state), run.workspace);
-    const decision = parseDecision(raw);
+    const startedAt = Date.now();
+    await run.log.append("provider.call.started", { provider: state.provider, step });
+    let decision;
+    try {
+      const raw = await providerCall(state.provider, promptFor(task, state), run.workspace);
+      decision = parseDecision(raw);
+      await run.log.append("provider.call.completed", { provider: state.provider, step, elapsedMs: Date.now() - startedAt });
+    } catch (error) {
+      const failure = normalizedProviderFailure(error);
+      await run.log.append("provider.call.failed", {
+        provider: state.provider,
+        step,
+        elapsedMs: Date.now() - startedAt,
+        category: failure.category,
+        error: failure.message,
+      });
+      throw error;
+    }
     await run.log.append("provider.decision", { provider: state.provider, step, decision });
     if (decision.kind === "final") {
       await run.log.append("run.completed", { provider: state.provider, summary: decision.summary ?? "" });

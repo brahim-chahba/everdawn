@@ -1,9 +1,17 @@
 #!/usr/bin/env node
 import { readdir } from "node:fs/promises";
 import path from "node:path";
+import { loadEnvFile } from "node:process";
 import { runAgent } from "./agent.js";
+import { checkProviderHealth } from "./provider-health.js";
 import { ToolRunner } from "./tools.js";
 import { createRun, homeDirectory, loadRun, observableState, rollback, switchProvider } from "./workspace.js";
+
+try {
+  loadEnvFile(path.resolve(import.meta.dirname, "..", ".env"));
+} catch (error) {
+  if (error.code !== "ENOENT") throw error;
+}
 
 function option(args, name, fallback) {
   const index = args.indexOf(name);
@@ -24,7 +32,7 @@ function output(value) {
 }
 
 function usage() {
-  return `Everdawn\n\nCommands:\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider codex|claude|cloud|local]\n  run <run-id> <task> [--max-steps N]\n  switch <run-id> <provider>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n`;
+  return `Everdawn\n\nCommands:\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider codex|claude|cloud|local]\n  health <provider> [--workspace path]\n  run <run-id> <task> [--max-steps N]\n  switch <run-id> <provider>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n`;
 }
 
 async function main(argv) {
@@ -38,6 +46,12 @@ async function main(argv) {
   if (command === "create") {
     const run = await createRun(path.resolve(values[0] ?? "."), option(args, "--profile", "edit"), option(args, "--provider", "codex"));
     output({ id: run.id, workspace: run.workspace, profile: run.profile });
+    return;
+  }
+  if (command === "health") {
+    const health = await checkProviderHealth(values[0], path.resolve(option(args, "--workspace", ".")));
+    output(health);
+    if (!health.ok) process.exitCode = 1;
     return;
   }
   if (command === "runs") {
