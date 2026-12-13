@@ -2,6 +2,7 @@ import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { authorizeExtensions, findMcpServer, registeredExtensions } from "./extensions.js";
+import { runHooks } from "./hooks.js";
 import { callMcp } from "./mcp.js";
 import { authorize } from "./policy.js";
 import { checkpoint, execute, git } from "./workspace.js";
@@ -70,6 +71,15 @@ export class ToolRunner {
     if (extensions.length > 0) {
       const scoped = authorizeExtensions(extensions, tool, args, this.context);
       decision = { ...(decision.allowed ? scoped.allowed ? decision : scoped : decision), extensions: extensions.map((item) => item.id) };
+      // pre_tool hooks run last and can only veto; reading the history never runs hooks.
+      if (decision.allowed && tool !== "history") {
+        try {
+          const hooked = await runHooks(this.run, extensions, "pre_tool", { tool, args }, this.context);
+          if (hooked.decision === "deny") decision = { ...decision, allowed: false, reason: hooked.reason };
+        } catch (error) {
+          decision = { ...decision, allowed: false, reason: error.message };
+        }
+      }
     }
     await this.run.log.append("policy.decision", { profile: this.run.profile, tool, operationId, ...decision });
     if (!decision.allowed) throw new Error(decision.reason);

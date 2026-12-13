@@ -49,7 +49,7 @@ function manifest(overrides = {}) {
       network: { allow: [] },
       secrets: [],
     },
-    entrypoints: { skill: "SKILL.md", hooks: { pre_plan: "hooks/pre-plan.js" } },
+    entrypoints: { skill: "SKILL.md" },
     requires_approval: ["filesystem.remove"],
     ...overrides,
   };
