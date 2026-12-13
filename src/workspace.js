@@ -15,10 +15,12 @@ export function execute(command, args, options = {}) {
     const child = spawn(command, args, { encoding: "utf8", ...options });
     let stdout = "";
     let stderr = "";
+    let status = "";
     child.stdout?.on("data", (chunk) => { stdout += chunk; });
     child.stderr?.on("data", (chunk) => { stderr += chunk; });
+    child.stdio[3]?.on("data", (chunk) => { status += chunk; });
     child.on("error", reject);
-    child.on("close", (code, signal) => resolve({ code, signal, stdout, stderr }));
+    child.on("close", (code, signal) => resolve({ code, signal, stdout, stderr, status }));
   });
 }
 

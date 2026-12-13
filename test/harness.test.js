@@ -288,6 +288,7 @@ sandboxTest("workspace writes are capped in RAM and discarded when the quota is 
       command: ["sh", "-c", "printf changed > hello.txt; for i in 1 2 3; do head -c 2097152 /dev/zero > big$i || exit 1; done"],
     }, { operationId: "exec-disk-flood" });
     assert.equal(flood.code, 122);
+    assert.equal(flood.stopReason, "quota");
     assert.match(flood.stderr, /workspace quota exceeded/);
     assert.equal(await readFile(path.join(run.workspace, "hello.txt"), "utf8"), "hello\n");
     await assert.rejects(readFile(path.join(run.workspace, "big1")), { code: "ENOENT" });
@@ -296,11 +297,39 @@ sandboxTest("workspace writes are capped in RAM and discarded when the quota is 
       command: ["sh", "-c", "printf partial > partial.txt; rm hello.txt; exit 3"],
     }, { operationId: "exec-failed-keeps-work" });
     assert.equal(failed.code, 3);
+    assert.equal(failed.stopReason, "exit");
     assert.equal(await readFile(path.join(run.workspace, "partial.txt"), "utf8"), "partial");
     await assert.rejects(readFile(path.join(run.workspace, "hello.txt")), { code: "ENOENT" });
   } finally {
     delete process.env.EVERDAWN_SANDBOX_QUOTA_MB;
   }
+});
+
+sandboxTest("exec results record why a command stopped", async () => {
+  const { run } = await fixture("test");
+  const tools = new ToolRunner(run);
+  const stop = async (id, script) => (await tools.invoke("exec", { command: ["sh", "-c", script] }, { operationId: id })).stopReason;
+
+  process.env.EVERDAWN_SANDBOX_TIMEOUT_S = "1";
+  try {
+    assert.equal(await stop("stop-timeout", "sleep 5"), "timeout");
+    process.env.EVERDAWN_SANDBOX_TIMEOUT_S = "0";
+    assert.equal(await stop("stop-sandbox-error", "true"), "sandbox-error");
+  } finally {
+    delete process.env.EVERDAWN_SANDBOX_TIMEOUT_S;
+  }
+  assert.equal(await stop("stop-exit", "exit 3"), "exit");
+  assert.equal(await stop("stop-cpu", "ulimit -S -t 1; while :; do :; done"), "cpu-limit");
+  assert.equal(await stop("stop-fsize", "ulimit -f 1; head -c 4096 /dev/zero > big"), "file-size-limit");
+  assert.equal(await stop("stop-segv", "kill -SEGV $$"), "signal");
+  // Self-inflicted SIGKILL has the timeout's exit code (137) but cannot pass as one.
+  assert.equal(await stop("stop-self-kill", "kill -KILL $$"), "killed");
+  // Text on stdout/stderr cannot forge the reason; it travels on a private descriptor.
+  assert.equal(await stop("stop-forged", "echo timeout; echo timeout >&2; echo timeout >&3; exit 0"), "exit");
+
+  const events = await run.log.read();
+  const logged = events.find((event) => event.type === "tool.result" && event.data.operationId === "stop-timeout");
+  assert.equal(logged.data.result.stopReason, "timeout");
 });
 
 sandboxTest("commands inherit deterministic resource ceilings and output is capped", async () => {
@@ -312,7 +341,7 @@ sandboxTest("commands inherit deterministic resource ceilings and output is capp
   }, { operationId: "exec-resource-limits" });
   assert.equal(limits.code, 0, limits.stderr);
   assert.match(limits.stdout, /^AS\s+2147483648\s+2147483648$/m);
-  assert.match(limits.stdout, /^CPU\s+60\s+60$/m);
+  assert.match(limits.stdout, /^CPU\s+60\s+61$/m);
   assert.match(limits.stdout, /^FSIZE\s+67108864\s+67108864$/m);
   assert.match(limits.stdout, /^NOFILE\s+256\s+256$/m);
   assert.match(limits.stdout, /^NPROC\s+256\s+256$/m);

@@ -24,14 +24,14 @@ Each row maps a threat to its enforcement boundary and the executable check that
 | 8 | Network exfiltration / cloud metadata | net namespace (default deny) | same test (1.1.1.1, 169.254.169.254) | — | Covered for deny; `network-approved` has **no egress filter** |
 | 9 | Privilege escalation (mount, mknod, caps) | `setpriv` drops caps, `no_new_privs` | *privileged operations are denied…* | — | Covered |
 | 10 | Persistence outside workspace | ephemeral tmpfs root; ro `/usr`, `/etc` | same test | — | Covered |
-| 11 | CPU / memory / fd / process / time / output exhaustion | `prlimit`, `timeout -s KILL 60`, `limited()` | *commands inherit deterministic resource ceilings…* | — | Covered |
+| 11 | CPU / memory / fd / process / time / output exhaustion | `prlimit` (CPU soft 60 / hard 61), `timeout -s KILL` (`EVERDAWN_SANDBOX_TIMEOUT_S`, 60), `limited()` | *commands inherit deterministic resource ceilings…* | — | Covered |
 | 12 | Disk exhaustion of the host (workspace lives on host disk) | `exec` runs on a RAM copy (tmpfs) capped at size + `EVERDAWN_SANDBOX_QUOTA_MB` (512); quota hit → exit 122, nothing synced back | *workspace writes are capped in RAM and discarded when the quota is exceeded* | userns; RAM available for the cap | **Fixed 2026-12-13** |
 | 13 | Checkpoint/history tampering from `exec` | `.git` read-only (row 4) | covered indirectly by row 4 | — | Covered |
 | 14 | Event log tampering | hash chain; log outside sandbox mount | *event log is append-only and hash chained* | host user trusted (no external anchor) | Covered |
 | 15 | Nested repo created in the workspace (empty ones made `git add -A` fail) blocks checkpoints and provider switches | `checkpoint` excludes nested repos and records them as `nestedRepos`; unreadable dirs skipped like `git add`; rollback uses `clean -ffdx` so nested repos are removed | *nested repositories do not block checkpoints, provider switches or rollback* | nested repos are not snapshotted (by design) | **Fixed 2026-12-13** |
-| 16 | Resource-limit kills indistinguishable in history (timeout vs signal) | quota now distinct: exit 122 + stderr message | quota case only | — | **GAP (timeout/signal observability)** |
+| 16 | Resource-limit stops indistinguishable in history (timeout vs CPU vs signal) | sandbox reports `stopReason` (`exit`, `timeout`, `cpu-limit`, `file-size-limit`, `killed`, `signal`, `quota`, `sandbox-error`) on fd 3, closed for the command; timeout confirmed by elapsed time measured outside the command | *exec results record why a command stopped* | — | **Fixed 2026-12-13** |
 | 17 | Local provider unvalidated | — | — | needs owner endpoint/model | Open |
 
 ## Next smallest slice
 
-Row 16: record why a command was stopped (wall-clock timeout, CPU limit, other signal, quota) as an explicit reason in the `exec` result and event log, instead of only a raw exit code/signal. How the sandbox works: [[Sandboxing and the Capped RAM Workspace]].
+Stage 5 code gaps (rows 3–5, 12, 15, 16) are closed. Remaining: row 8 — the `network-approved` profile has no egress filter (decide allow-list design with the owner before coding), and row 17 — local provider needs an owner-supplied endpoint/model. How the sandbox works: [[Sandboxing and the Capped RAM Workspace]].
