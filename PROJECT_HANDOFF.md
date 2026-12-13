@@ -1,7 +1,7 @@
 ## Active pre-alignment
 
 - **Agent/status:** Claude Code — HANDED OFF (2026-12-13). Next agent may take the baton by rewriting this entry.
-- **Result:** Stage 6 complete. Slice 4b: `src/hooks.js` runs `pre_plan` (advice into the prompt as fenced untrusted text, or stop) and `pre_tool` (veto only) hooks inside the sandbox from the verified read-only `/extension` copy, 10 s limit, workspace writes discarded (`EVERDAWN_SANDBOX_DISCARD`), fail closed; hooks need an exec-capable profile and command scope, checked before agent runs start.
-- **Verified:** Full `npm test` = **50/50, 0 skipped** (twice); CI mode 38 pass / 12 skip; `npm run check`, `git diff --check` pass; discard mutation-checked.
-- **Scope:** Local commits on `feat/extension-hooks` (from `main` 6ab78a3), not pushed. One PR to `main`, "Create a merge commit". Always `git branch --show-current` before committing — the tree is shared.
-- **Checkpoint:** Close Stage 4: validate the local provider (Ollama on Windows, `EVERDAWN_LOCAL_BASE_URL=http://host.docker.internal:11434/v1`) once the owner installs it. Then agree Stage 7 (Productization) scope with the owner. Graphify stale for `src/`, `test/` and vault changes.
+- **Result:** Compatibility pass. Node minimum corrected to 22 (dependencies require it; `>=20` was wrong). `npm run check` now covers every `src/*.js` + `sandbox.sh` (was only `cli.js`). New `npm run doctor` verifies a machine (Node, tools, user namespaces, one real sandbox start). New `test/e2e.test.js` drives one full agent run through the real CLI with skill, MCP, both hooks, scopes, switch and rollback active together.
+- **Verified:** Full `npm test` = **51/51, 0 skipped** (twice); CI mode 38 pass / 13 skip; `npm run doctor` all ok here; e2e and doctor failure paths checked.
+- **Scope:** `chore/compat-checks` stacked on `feat/extension-hooks` (pushed, PR pending). Merge hooks first, then this, both with "Create a merge commit". Not verifiable from the Claude container: the owner's Ubuntu host, Mercury's container, GitHub CI results — run `npm run doctor && npm test` there.
+- **Checkpoint:** Close Stage 4 (local Ollama) when the owner installs it; then agree Stage 7 (Productization) scope. Graphify stale for `src/`, `test/`, `scripts/` and vault changes.
