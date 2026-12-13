@@ -29,6 +29,11 @@ unshare --user --map-root-user --mount --pid --fork $net_args sh -eu -c '
   mount --rbind /etc "$root/etc"
   mount -o remount,bind,ro "$root/etc"
   mount --bind "$workspace" "$root/workspace"
+  # Host-side git trusts .git/config (fsmonitor, hooks, filters), so commands may only read it.
+  if [ -d "$workspace/.git" ]; then
+    mount --bind "$workspace/.git" "$root/workspace/.git"
+    mount -o remount,bind,ro "$root/workspace/.git"
+  fi
   mount -t tmpfs -o mode=1777 tmpfs "$root/tmp"
   mount -t proc proc "$root/proc"
   for device in null zero random urandom; do

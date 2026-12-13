@@ -22,8 +22,12 @@ export function execute(command, args, options = {}) {
   });
 }
 
+// Workspace content is untrusted. `-c` outranks repo config and is inherited by the git
+// processes spawned for nested repositories, so a planted fsmonitor never runs on the host.
+const hostGitConfig = ["-c", "core.fsmonitor=false"];
+
 async function git(cwd, args, check = true) {
-  const result = await execute("git", args, { cwd });
+  const result = await execute("git", [...hostGitConfig, ...args], { cwd });
   if (check && result.code !== 0) throw new Error(result.stderr.trim() || `git ${args[0]} failed`);
   return result.stdout.trimEnd();
 }

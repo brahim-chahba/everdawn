@@ -190,6 +190,35 @@ test("repository prompt injection cannot elevate a read-only run", async () => {
   assert.equal(events.some((event) => event.type === "tool.request" && event.data.operationId === "injected-write"), false);
 });
 
+test("file tools cannot touch git metadata that host-side git would execute", async () => {
+  const { root, run } = await fixture("edit");
+  const tools = new ToolRunner(run);
+  const marker = path.join(root, "host-git-escape");
+  const config = `[core]\n\tfsmonitor = touch ${marker}\n`;
+  await assert.rejects(tools.invoke("write", { path: ".git/config", content: config }), /git metadata/);
+  await assert.rejects(tools.invoke("write", { path: "sub/.GIT/config", content: config }), /git metadata/);
+  await assert.rejects(tools.invoke("read", { path: ".git/config" }), /git metadata/);
+  await observableState(run);
+  await assert.rejects(readFile(marker), { code: "ENOENT" });
+});
+
+sandboxTest("sandboxed commands cannot plant host-side git execution", async () => {
+  const { root, run } = await fixture("test");
+  const tools = new ToolRunner(run);
+  const marker = path.join(root, "host-git-escape");
+  const planted = await tools.invoke("exec", {
+    command: ["sh", "-c", `printf '[core]\\n\\tfsmonitor = touch ${marker}\\n' >> .git/config`],
+  }, { operationId: "exec-git-config" });
+  assert.notEqual(planted.code, 0);
+  const nested = await tools.invoke("exec", {
+    command: ["sh", "-c", `set -e; git init -q sub; cd sub; git -c user.name=a -c user.email=a@a commit -q --allow-empty -m i; git config core.fsmonitor "touch ${marker}"`],
+  }, { operationId: "exec-nested-git-config" });
+  assert.equal(nested.code, 0, nested.stderr);
+  await observableState(run);
+  await tools.invoke("checkpoint", { reason: "after exec" }, { operationId: "checkpoint-after-exec" });
+  await assert.rejects(readFile(marker), { code: "ENOENT" });
+});
+
 sandboxTest("commands run rootlessly in an isolated filesystem with network denied", async () => {
   const { root, run } = await fixture("test");
   const tools = new ToolRunner(run);

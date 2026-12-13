@@ -14,6 +14,8 @@ async function safePath(root, relative, allowMissing = false) {
   const target = path.resolve(rootPath, relative);
   if (target !== rootPath && !target.startsWith(`${rootPath}${path.sep}`)) throw new Error("Path escapes workspace");
   const parts = path.relative(rootPath, target).split(path.sep).filter(Boolean);
+  // Host-side git runs in this workspace; .git/config can make it execute commands.
+  if (parts.some((part) => part.toLowerCase() === ".git")) throw new Error(`Path targets git metadata: ${relative}`);
   let cursor = rootPath;
   for (let index = 0; index < parts.length; index += 1) {
     cursor = path.join(cursor, parts[index]);
