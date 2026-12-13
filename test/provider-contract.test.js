@@ -1,0 +1,230 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import test from "node:test";
+import { callProvider } from "../src/providers.js";
+
+async function fakeProvider(handler) {
+  const requests = [];
+  const server = createServer(async (request, response) => {
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    requests.push({ method: request.method, url: request.url, headers: request.headers, body: body ? JSON.parse(body) : undefined });
+    response.setHeader("connection", "close");
+    handler(requests.at(-1), response);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    baseURL: `http://127.0.0.1:${server.address().port}/v1`,
+    requests,
+    close: () => new Promise((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve());
+      server.closeAllConnections();
+    }),
+  };
+}
+
+async function withEnv(values, action) {
+  const original = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, values);
+  try {
+    return await action();
+  } finally {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
+test("Codex adapter constrains the SDK thread and requests structured output", async () => {
+  const calls = {};
+  class FakeCodex {
+    constructor(options) {
+      calls.client = options;
+    }
+
+    startThread(options) {
+      calls.thread = options;
+      return {
+        async run(prompt, options) {
+          calls.run = { prompt, options };
+          return { finalResponse: '{"kind":"final","summary":"codex ok"}' };
+        },
+      };
+    }
+  }
+
+  const result = await withEnv({
+    EVERDAWN_HOME: "/runtime",
+    SUBQ_AI: "must-not-reach-codex",
+  }, () => callProvider("codex", "portable state", "/worktree", async () => ({ Codex: FakeCodex })));
+
+  assert.equal(result, '{"kind":"final","summary":"codex ok"}');
+  assert.equal(calls.client.env.CODEX_HOME, "/runtime/auth/codex");
+  assert.equal(calls.client.env.SUBQ_AI, undefined);
+  assert.deepEqual(calls.thread, {
+    workingDirectory: "/worktree",
+    sandboxMode: "read-only",
+    networkAccessEnabled: false,
+    webSearchMode: "disabled",
+    approvalPolicy: "never",
+    threadSource: "everdawn",
+  });
+  assert.equal(calls.run.prompt, "portable state");
+  assert.deepEqual(calls.run.options.outputSchema.required, ["kind", "id", "tool", "args", "summary"]);
+  assert.deepEqual(calls.run.options.outputSchema.properties.kind.enum, ["tool", "final"]);
+});
+
+test("Claude adapter disables tools and accepts a successful SDK result", async () => {
+  let received;
+  async function* query(options) {
+    received = options;
+    yield { type: "system", subtype: "init" };
+    yield { type: "result", subtype: "success", is_error: false, result: '{"kind":"final","summary":"claude ok"}' };
+  }
+
+  const result = await withEnv({
+    EVERDAWN_HOME: "/runtime",
+    ANTHROPIC_API_KEY: "must-not-reach-claude",
+  }, () => callProvider("claude", "portable state", "/worktree", async () => ({ query })));
+
+  assert.equal(result, '{"kind":"final","summary":"claude ok"}');
+  assert.equal(received.prompt, "portable state");
+  assert.equal(received.options.env.CLAUDE_CONFIG_DIR, "/runtime/auth/claude");
+  assert.equal(received.options.env.ANTHROPIC_API_KEY, undefined);
+  const { env: _env, ...options } = received.options;
+  assert.deepEqual(options, {
+    cwd: "/worktree",
+    tools: [],
+    allowedTools: [],
+    disallowedTools: ["Bash", "Edit", "Write", "Read", "Glob", "Grep", "WebFetch", "WebSearch"],
+    permissionMode: "dontAsk",
+    settingSources: [],
+    maxTurns: 1,
+  });
+});
+
+test("Claude adapter rejects unsuccessful SDK results", async () => {
+  async function* query() {
+    yield { type: "result", subtype: "error_during_execution", is_error: true, result: "test failure" };
+  }
+
+  await assert.rejects(
+    callProvider("claude", "portable state", "/worktree", async () => ({ query })),
+    /test failure/,
+  );
+});
+
+test("cloud adapter honors the OpenAI Responses contract", async () => {
+  const fake = await fakeProvider((request, response) => {
+    assert.equal(request.url, "/v1/responses");
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify({
+      id: "resp_test",
+      object: "response",
+      status: "completed",
+      output: [{
+        id: "msg_test",
+        type: "message",
+        status: "completed",
+        role: "assistant",
+        content: [{ type: "output_text", text: "{\"kind\":\"final\",\"summary\":\"cloud ok\"}", annotations: [] }],
+      }],
+    }));
+  });
+
+  try {
+    const result = await withEnv({
+      OPENAI_API_KEY: "test-key",
+      EVERDAWN_CLOUD_MODEL: "test-cloud-model",
+      EVERDAWN_CLOUD_BASE_URL: fake.baseURL,
+    }, () => callProvider("cloud", "portable state", "/unused"));
+
+    assert.equal(result, '{"kind":"final","summary":"cloud ok"}');
+    assert.deepEqual(fake.requests[0].body, { model: "test-cloud-model", input: "portable state" });
+  } finally {
+    await fake.close();
+  }
+});
+
+test("cloud adapter accepts the legacy SUBQ_AI key name", async () => {
+  const fake = await fakeProvider((_request, response) => {
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify({
+      id: "resp_subq",
+      object: "response",
+      status: "completed",
+      output: [{
+        id: "msg_subq",
+        type: "message",
+        status: "completed",
+        role: "assistant",
+        content: [{ type: "output_text", text: '{"kind":"final","summary":"subq ok"}', annotations: [] }],
+      }],
+    }));
+  });
+
+  try {
+    const result = await withEnv({
+      SUBQ_AI: "subq-test-key",
+      EVERDAWN_CLOUD_MODEL: "test-cloud-model",
+      EVERDAWN_CLOUD_BASE_URL: fake.baseURL,
+    }, () => callProvider("cloud", "portable state", "/unused"));
+
+    assert.equal(result, '{"kind":"final","summary":"subq ok"}');
+    assert.equal(fake.requests[0].headers.authorization, "Bearer subq-test-key");
+  } finally {
+    await fake.close();
+  }
+});
+
+test("cloud adapter preserves provider authentication failures", async () => {
+  const fake = await fakeProvider((_request, response) => {
+    response.statusCode = 401;
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify({ error: { message: "invalid test key", type: "authentication_error" } }));
+  });
+
+  try {
+    await assert.rejects(withEnv({
+      OPENAI_API_KEY: "bad-test-key",
+      EVERDAWN_CLOUD_MODEL: "test-cloud-model",
+      EVERDAWN_CLOUD_BASE_URL: fake.baseURL,
+    }, () => callProvider("cloud", "portable state", "/unused")), (error) => {
+      assert.equal(error.status, 401);
+      assert.match(error.message, /invalid test key/);
+      return true;
+    });
+  } finally {
+    await fake.close();
+  }
+});
+
+test("local adapter honors the OpenAI-compatible Chat Completions contract", async () => {
+  const fake = await fakeProvider((request, response) => {
+    assert.equal(request.url, "/v1/chat/completions");
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify({
+      id: "chat_test",
+      object: "chat.completion",
+      choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "{\"kind\":\"final\",\"summary\":\"local ok\"}" } }],
+    }));
+  });
+
+  try {
+    const result = await withEnv({
+      EVERDAWN_LOCAL_BASE_URL: fake.baseURL,
+      EVERDAWN_LOCAL_MODEL: "test-local-model",
+      EVERDAWN_LOCAL_API_KEY: "test-key",
+    }, () => callProvider("local", "portable state", "/unused"));
+
+    assert.equal(result, '{"kind":"final","summary":"local ok"}');
+    assert.deepEqual(fake.requests[0].body, {
+      model: "test-local-model",
+      messages: [{ role: "user", content: "portable state" }],
+      temperature: 0,
+    });
+  } finally {
+    await fake.close();
+  }
+});

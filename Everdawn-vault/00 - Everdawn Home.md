@@ -15,7 +15,7 @@ A persistent project memory for the research, design, implementation, and evolut
 2. **Reviewed and reframed foundation:** [[harness-Everd]]
 3. **First-build specification:** [[First-build]]
 4. **Chronology and current position:** [[01 - Project Timeline]]
-5. **Latest accomplished state:** [[01 - First Build Vertical Slice]]
+5. **Latest accomplished state:** [[2026-12-11 - Stage 5 Adversarial Evaluation and Graphify Review]]
 
 ## Working rule
 
@@ -24,7 +24,8 @@ At the end of every completed stage:
 1. Copy [[Stage Completion]] into `Stages/`.
 2. Record only verified outcomes under: version, state, accomplished, tools, approach, bugs, limits, improvements, and upgrades.
 3. Link the note from [[01 - Project Timeline]].
-4. Run Graphify only when a milestone adds enough material or cross-document relationships to justify it; use an incremental update after the first graph.
+4. Run Graphify after every build, using an incremental update after the first graph.
+5. Write or refresh the Obsidian build review with verified work, problems, solutions, limits, and future improvements/proposals.
 
 ## Source of truth
 

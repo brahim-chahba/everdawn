@@ -40,5 +40,5 @@ unshare --user --map-root-user --mount --pid --fork $net_args sh -eu -c '
   [ ! -e /lib64 ] || ln -s usr/lib64 "$root/lib64"
   HOME=/tmp PATH=/usr/local/bin:/usr/sbin:/usr/bin:/bin /usr/sbin/chroot "$root" /usr/bin/env -i \
     HOME=/tmp PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 \
-    /bin/sh -c '\''cd /workspace && exec /usr/bin/timeout -s KILL 60 "$@"'\'' sh "$@"
+    /bin/sh -c '\''cd /workspace && exec /usr/bin/setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs /usr/bin/prlimit --cpu=60 --as=2147483648 --fsize=67108864 --nofile=256 --nproc=256 /usr/bin/timeout -s KILL 60 "$@"'\'' sh "$@"
 ' sh "$root" "$workspace" "$@"
