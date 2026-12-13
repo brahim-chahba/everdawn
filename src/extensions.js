@@ -30,11 +30,22 @@ function canonical(value) {
 
 // Digest over every file plus the manifest itself minus its own `digest` field, so neither
 // contents nor declared capabilities can change without breaking the pin.
-export async function extensionDigest(dir) {
+// Returns the digest together with the exact bytes it hashed, so callers never re-read a file
+// that could have changed after verification.
+async function snapshot(dir) {
   const { digest, ...manifest } = JSON.parse(await readFile(path.join(dir, MANIFEST), "utf8"));
   const lines = [`${sha256(JSON.stringify(canonical(manifest)))}  ${MANIFEST}\n`];
-  for (const file of (await files(dir)).sort()) lines.push(`${sha256(await readFile(path.join(dir, file)))}  ${file}\n`);
-  return `sha256:${sha256(lines.join(""))}`;
+  const contents = new Map();
+  for (const file of (await files(dir)).sort()) {
+    const data = await readFile(path.join(dir, file));
+    contents.set(file, data);
+    lines.push(`${sha256(data)}  ${file}\n`);
+  }
+  return { digest: `sha256:${sha256(lines.join(""))}`, contents };
+}
+
+export async function extensionDigest(dir) {
+  return (await snapshot(dir)).digest;
 }
 
 function onlyKeys(value, allowed, name) {
@@ -52,6 +63,14 @@ function strings(value = [], name) {
 function text(value, name, pattern, hint) {
   if (typeof value !== "string" || !pattern.test(value)) throw new Error(`${name} must be ${hint}`);
   return value;
+}
+
+const SKILL_LIMIT = 32 * 1024;
+
+async function skillEntrypoint(dir, file) {
+  await entrypoint(dir, file, "entrypoints.skill");
+  if ((await lstat(path.join(dir, file))).size > SKILL_LIMIT) throw new Error(`entrypoints.skill exceeds ${SKILL_LIMIT} bytes`);
+  return file;
 }
 
 function approvals(value) {
@@ -96,7 +115,7 @@ async function validate(dir, manifest) {
       secrets: strings(capabilities.secrets, "capabilities.secrets"),
     },
     entrypoints: {
-      ...(entrypoints.skill === undefined ? {} : { skill: await entrypoint(dir, entrypoints.skill, "entrypoints.skill") }),
+      ...(entrypoints.skill === undefined ? {} : { skill: await skillEntrypoint(dir, entrypoints.skill) }),
       hooks: Object.fromEntries(await Promise.all(Object.entries(hooks).map(async ([hook, file]) => [hook, await entrypoint(dir, file, `entrypoints.hooks.${hook}`)]))),
     },
     requires_approval: approvals(manifest.requires_approval),
@@ -184,4 +203,20 @@ export function authorizeExtensions(extensions, tool, args = {}, context = {}) {
     if (denial) return { allowed: false, reason: `${extension.id}: ${denial}` };
   }
   return { allowed: true };
+}
+
+// ---- Skill text: re-verified against the pin, then handed to the prompt as untrusted input. ----
+
+export async function loadSkills(run) {
+  const skills = [];
+  for (const extension of await registeredExtensions(run)) {
+    if (!extension.entrypoints.skill) continue;
+    const { digest, contents } = await snapshot(extension.path);
+    if (digest !== extension.digest) throw new Error(`Extension ${extension.id} changed since registration (digest mismatch); re-register it to use it`);
+    const text = contents.get(extension.entrypoints.skill).toString("utf8");
+    if (Buffer.byteLength(text) > SKILL_LIMIT) throw new Error(`Extension ${extension.id} skill exceeds ${SKILL_LIMIT} bytes`);
+    const { id, version, trust, source } = extension;
+    skills.push({ id, version, trust, source, digest, text });
+  }
+  return skills;
 }
