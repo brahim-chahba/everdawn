@@ -17,6 +17,19 @@ Diagrams (open in a browser; from Ubuntu: `explorer.exe "$(wslpath -w <file>)"`)
 
 A command-line harness that lets an AI agent work on a copy of your repository **safely**. The AI only *proposes* actions; Everdawn decides whether each one is allowed, runs commands in an isolated sandbox, and records everything in a tamper-evident log. You can switch AI provider mid-task (Codex, Claude, cloud, local) and roll back to any checkpoint.
 
+## Requirements and checking a machine
+
+- **Node 22+** (the `openai` and `claude-code` dependencies require it), git, rsync, and util-linux/coreutils (`unshare`, `setpriv`, `prlimit`, `timeout`, `chroot`, `mount`).
+- The sandbox needs unprivileged user namespaces: Docker containers need `security_opt: [seccomp=unconfined]`; Ubuntu 24.04+ may need `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0`.
+
+```bash
+npm run doctor   # checks all of the above and starts the sandbox once
+npm run check    # syntax of every module + sandbox.sh
+npm test         # 51 tests, including one end-to-end run through the CLI
+```
+
+Where the full suite runs: the Claude Code container and Ubuntu (WSL) run all 51; GitHub CI and containers without user namespaces run with `EVERDAWN_SKIP_SANDBOX=1` (38 run, 13 sandbox tests skipped).
+
 ## What we have done
 
 | Stage | Result |
