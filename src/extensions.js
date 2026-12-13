@@ -7,6 +7,7 @@ import path from "node:path";
 const MANIFEST = "everdawn-extension.json";
 const FIELDS = ["id", "version", "digest", "publisher", "source", "trust", "capabilities", "entrypoints", "requires_approval"];
 const TRUST = ["untrusted", "reviewed", "trusted"];
+const APPROVALS = ["filesystem.write", "filesystem.remove", "commands.exec", "network"];
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 
@@ -53,6 +54,12 @@ function text(value, name, pattern, hint) {
   return value;
 }
 
+function approvals(value) {
+  const list = strings(value, "requires_approval");
+  if (list.some((item) => !APPROVALS.includes(item))) throw new Error(`requires_approval entries must be one of ${APPROVALS.join(", ")}`);
+  return list;
+}
+
 async function entrypoint(dir, file, name) {
   if (typeof file !== "string" || path.isAbsolute(file) || path.normalize(file).startsWith("..")) {
     throw new Error(`${name} must be a relative path inside the extension`);
@@ -92,7 +99,7 @@ async function validate(dir, manifest) {
       ...(entrypoints.skill === undefined ? {} : { skill: await entrypoint(dir, entrypoints.skill, "entrypoints.skill") }),
       hooks: Object.fromEntries(await Promise.all(Object.entries(hooks).map(async ([hook, file]) => [hook, await entrypoint(dir, file, `entrypoints.hooks.${hook}`)]))),
     },
-    requires_approval: strings(manifest.requires_approval, "requires_approval"),
+    requires_approval: approvals(manifest.requires_approval),
   };
 }
 
@@ -111,4 +118,70 @@ export async function registerExtension(run, dir) {
   const record = { ...extension, path: root };
   await run.log.append("extension.registered", record);
   return record;
+}
+
+// ---- Capability scopes: an extension can only narrow what the run's profile allows. ----
+
+function globRegex(glob) {
+  let pattern = "";
+  for (let index = 0; index < glob.length; index += 1) {
+    const char = glob[index];
+    if (char === "*" && glob[index + 1] === "*") {
+      if (glob[index + 2] === "/") { pattern += "(?:.*/)?"; index += 2; } else { pattern += ".*"; index += 1; }
+    } else if (char === "*") pattern += "[^/]*";
+    else if (char === "?") pattern += "[^/]";
+    else pattern += char.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp(`^${pattern}$`);
+}
+
+// Tool paths are workspace-relative; manifest globs are written as `workspace/...`.
+const scoped = (relative) => path.posix.normalize(path.posix.join("workspace", String(relative ?? ".").replaceAll("\\", "/"))).replace(/\/$/, "");
+const matches = (globs, target) => globs.some((glob) => globRegex(glob).test(target));
+
+// A directory-wide tool (list, search, diff, recursive remove) needs a `<dir>/**` glob covering the whole subtree.
+function coversTree(globs, target) {
+  const parts = target.split("/");
+  const ancestors = parts.map((_, index) => parts.slice(0, index + 1).join("/"));
+  return globs.some((glob) => glob.endsWith("/**") && ancestors.some((ancestor) => globRegex(glob.slice(0, -3)).test(ancestor)));
+}
+
+function checkExtension(extension, tool, args, approved) {
+  const { filesystem, commands, network } = extension.capabilities;
+  const needs = (action) => extension.requires_approval.includes(action) && !approved.has(action);
+  const reads = { list: [args.path ?? ".", true], search: [args.path ?? ".", true], read: [args.path, false], diff: [".", true] }[tool];
+  if (reads) {
+    const [target, tree] = reads;
+    if (!(tree ? coversTree : matches)(filesystem.read, scoped(target))) return `${target} is outside filesystem.read`;
+  }
+  const writes = { patch: [args.path], write: [args.path], remove: [args.path], move: [args.from, args.to] }[tool];
+  if (writes) {
+    for (const target of writes) {
+      const tree = tool === "remove" && args.recursive === true;
+      if (!(tree ? coversTree : matches)(filesystem.write, scoped(target))) return `${target} is outside filesystem.write`;
+    }
+    const action = tool === "remove" ? "filesystem.remove" : "filesystem.write";
+    if (needs(action)) return `${action} requires explicit approval`;
+  }
+  if (tool === "exec" || tool === "test") {
+    const program = path.posix.basename(String(args.command?.[0] ?? ""));
+    if (!commands.includes(program)) return `command ${program} is not in capabilities.commands`;
+    if (needs("commands.exec")) return "commands.exec requires explicit approval";
+    if (tool === "exec" && args.network === true) {
+      // Host-level egress filtering is not enforced (matrix row 8); a non-empty allow list permits network.
+      if (network.allow.length === 0) return "network is not in capabilities.network.allow";
+      if (needs("network")) return "network requires explicit approval";
+    }
+  }
+  return null;
+}
+
+// Every registered extension must allow the call (intersection), so adding one can only remove rights.
+export function authorizeExtensions(extensions, tool, args = {}, context = {}) {
+  const approved = new Set(context.approvals ?? []);
+  for (const extension of extensions) {
+    const denial = checkExtension(extension, tool, args, approved);
+    if (denial) return { allowed: false, reason: `${extension.id}: ${denial}` };
+  }
+  return { allowed: true };
 }

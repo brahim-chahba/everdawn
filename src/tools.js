@@ -1,6 +1,7 @@
 import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { authorizeExtensions, registeredExtensions } from "./extensions.js";
 import { authorize } from "./policy.js";
 import { checkpoint, execute, git } from "./workspace.js";
 
@@ -63,7 +64,12 @@ export class ToolRunner {
       if (result) return { ...result.data.result, deduplicated: true };
       if (request) throw new Error(`Operation ID has an incomplete prior attempt: ${operationId}`);
     }
-    const decision = authorize(this.run.profile, tool, args, this.context);
+    let decision = authorize(this.run.profile, tool, args, this.context);
+    const extensions = await registeredExtensions(this.run);
+    if (extensions.length > 0) {
+      const scoped = authorizeExtensions(extensions, tool, args, this.context);
+      decision = { ...(decision.allowed ? scoped.allowed ? decision : scoped : decision), extensions: extensions.map((item) => item.id) };
+    }
     await this.run.log.append("policy.decision", { profile: this.run.profile, tool, operationId, ...decision });
     if (!decision.allowed) throw new Error(decision.reason);
     await this.run.log.append("tool.request", { tool, args, operationId });
