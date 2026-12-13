@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { EventLog } from "./event-log.js";
@@ -76,15 +76,34 @@ export async function currentProvider(run) {
   throw new Error("Run has no provider");
 }
 
+// The outer repository cannot snapshot repositories created inside the workspace
+// (`git add` fails on empty ones), so checkpoints exclude them and record their paths.
+async function nestedRepos(root, relative = "") {
+  let entries;
+  try {
+    entries = await readdir(path.join(root, relative), { withFileTypes: true });
+  } catch (error) {
+    if (error.code === "EACCES" || error.code === "EPERM") return []; // git add skips these too
+    throw error;
+  }
+  if (relative && entries.some((entry) => entry.name === ".git")) return [relative];
+  const found = [];
+  for (const entry of entries) {
+    if (entry.isDirectory() && (relative || entry.name !== ".git")) found.push(...await nestedRepos(root, path.posix.join(relative, entry.name)));
+  }
+  return found;
+}
+
 export async function checkpoint(run, reason = "manual") {
   const oldIndex = await git(run.workspace, ["write-tree"]);
   try {
-    await git(run.workspace, ["add", "-A"]);
+    const nested = await nestedRepos(run.workspace);
+    await git(run.workspace, ["add", "-A", "--", ".", ...nested.map((repo) => `:(exclude,literal)${repo}`)]);
     const tree = await git(run.workspace, ["write-tree"]);
     const parent = await git(run.workspace, ["rev-parse", "HEAD"]);
     const commit = await git(run.workspace, ["commit-tree", tree, "-p", parent, "-m", `Everdawn checkpoint: ${reason}`]);
     const status = await git(run.workspace, ["status", "--short"]);
-    await run.log.append("checkpoint.created", { commit, tree, reason, status });
+    await run.log.append("checkpoint.created", { commit, tree, reason, status, nestedRepos: nested });
     return commit;
   } finally {
     await git(run.workspace, ["read-tree", oldIndex]);
@@ -107,7 +126,7 @@ export async function rollback(run, checkpointId) {
     ? checkpoints.find((event) => event.data.commit === checkpointId)
     : checkpoints[0];
   if (!target) throw new Error("Checkpoint not found");
-  await git(run.workspace, ["clean", "-fdx"]);
+  await git(run.workspace, ["clean", "-ffdx"]); // -ff also removes nested repositories
   await git(run.workspace, ["read-tree", "--reset", "-u", target.data.commit]);
   await git(run.workspace, ["reset", "--mixed", "HEAD"]);
   await run.log.append("rollback.completed", { checkpoint: target.data.commit });
