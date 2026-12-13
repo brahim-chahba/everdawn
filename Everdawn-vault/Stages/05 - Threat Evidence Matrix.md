@@ -21,7 +21,7 @@ Each row maps a threat to its enforcement boundary and the executable check that
 | 5 | **Same, via a nested repo** (`sub/.git/config`) that host `git add/status` descends into | host `git()` passes `-c core.fsmonitor=false` (inherited by child git) | same test, nested case | git honours `-c` over repo config | **Fixed 2026-12-13** |
 | 6 | Sandboxed command reads host files | user+mount ns, tmpfs root, chroot | *commands run rootlessly…* (host path → ENOENT) | userns; Docker needs `seccomp=unconfined` | Covered |
 | 7 | Host secrets leak via environment | `env -i` | same test (`EVERDAWN_EVAL_SECRET` absent) | — | Covered |
-| 8 | Network exfiltration / cloud metadata | net namespace (default deny) | same test (1.1.1.1, 169.254.169.254) | — | Covered for deny; `network-approved` has **no egress filter** |
+| 8 | Network exfiltration / cloud metadata | net namespace by default; network only for a single human-typed `tool … --approve-network` command in the `network-approved` profile; autonomous `run` never gets network | *commands run rootlessly…* (deny path); *autonomous runs never get network, even with --approve-network on the CLI* | approved commands share the host network (internet, host, LAN, metadata reachable) | **Accepted risk (owner, 2026-12-13).** Revisit if autonomous runs need network or the harness runs on a cloud host (then: `pasta` + `nftables` block list). |
 | 9 | Privilege escalation (mount, mknod, caps) | `setpriv` drops caps, `no_new_privs` | *privileged operations are denied…* | — | Covered |
 | 10 | Persistence outside workspace | ephemeral tmpfs root; ro `/usr`, `/etc` | same test | — | Covered |
 | 11 | CPU / memory / fd / process / time / output exhaustion | `prlimit` (CPU soft 60 / hard 61), `timeout -s KILL` (`EVERDAWN_SANDBOX_TIMEOUT_S`, 60), `limited()` | *commands inherit deterministic resource ceilings…* | — | Covered |
@@ -32,6 +32,6 @@ Each row maps a threat to its enforcement boundary and the executable check that
 | 16 | Resource-limit stops indistinguishable in history (timeout vs CPU vs signal) | sandbox reports `stopReason` (`exit`, `timeout`, `cpu-limit`, `file-size-limit`, `killed`, `signal`, `quota`, `sandbox-error`) on fd 3, closed for the command; timeout confirmed by elapsed time measured outside the command | *exec results record why a command stopped* | — | **Fixed 2026-12-13** |
 | 17 | Local provider unvalidated | — | — | needs owner endpoint/model | Open |
 
-## Next smallest slice
+## Status
 
-Stage 5 code gaps (rows 3–5, 12, 15, 16) are closed. Remaining: row 8 — the `network-approved` profile has no egress filter (decide allow-list design with the owner before coding), and row 17 — local provider needs an owner-supplied endpoint/model. How the sandbox works: [[Sandboxing and the Capped RAM Workspace]].
+Stage 5 matrix closed: every row is covered, fixed, or an owner-accepted risk (row 8). Row 17 (local provider) belongs to Stage 4 and is deferred by the owner. How the sandbox works: [[Sandboxing and the Capped RAM Workspace]].

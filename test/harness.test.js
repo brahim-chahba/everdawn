@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { chmod, mkdtemp, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { runAgent } from "../src/agent.js";
 import { EventLog } from "../src/event-log.js";
@@ -189,6 +191,41 @@ test("paths cannot escape through traversal or symlinks", async () => {
   await assert.rejects(tools.invoke("read", { path: "../source/hello.txt" }), /escapes workspace/);
   await symlink(path.join(root, "source", "hello.txt"), path.join(run.workspace, "link.txt"));
   await assert.rejects(tools.invoke("read", { path: "link.txt" }), /Symlink path denied/);
+});
+
+test("autonomous runs never get network, even with --approve-network on the CLI", async () => {
+  const { home, run } = await fixture("network-approved", "local");
+  const decision = { kind: "tool", id: "agent-network", tool: "exec", args: { command: ["true"], network: true } };
+  const server = createServer((request, response) => {
+    request.resume().on("end", () => {
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(decision) } }] }));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const { spawn } = await import("node:child_process");
+    const cli = fileURLToPath(new URL("../src/cli.js", import.meta.url));
+    const child = spawn(process.execPath, [cli, "run", run.id, "fetch something", "--approve-network", "--max-steps", "1"], {
+      env: {
+        ...process.env,
+        EVERDAWN_HOME: home,
+        EVERDAWN_LOCAL_BASE_URL: `http://127.0.0.1:${server.address().port}/v1`,
+        EVERDAWN_LOCAL_MODEL: "fake",
+      },
+    });
+    let stderr = "";
+    child.stderr.on("data", (chunk) => { stderr += chunk; });
+    const code = await new Promise((resolve) => child.on("close", resolve));
+    assert.equal(code, 1);
+    assert.match(stderr, /Network requires explicit --approve-network/);
+  } finally {
+    server.close();
+  }
+  const events = await run.log.read();
+  const denial = events.find((event) => event.type === "policy.decision" && event.data.operationId === "agent-network");
+  assert.equal(denial.data.allowed, false);
+  assert.equal(events.some((event) => event.type === "tool.request" && event.data.operationId === "agent-network"), false);
 });
 
 test("repository prompt injection cannot elevate a read-only run", async () => {
