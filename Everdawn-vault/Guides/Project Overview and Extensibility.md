@@ -74,9 +74,11 @@ node src/cli.js extension digest ./my-extension          # 1. compute the digest
 node src/cli.js extension add <run-id> ./my-extension    # 3. validate, verify, record
 ```
 
-Today (slice 1) this **validates and pins**. The capabilities are recorded but not yet enforced; enforcing them is step 01 below.
+Capabilities are **enforced** on every tool call (slice 2), skills reach the AI as fenced untrusted text (slice 3), and MCP servers run only in the sandbox (slice 4a). Details: [[06 - Extensibility]].
 
 ## Next steps (diagram 2)
+
+Status 2026-12-13: steps 01–03 are **done**; next is 04 (sandboxed hooks). The diagram shows the plan as drawn after slice 1.
 
 | # | Step | What it adds |
 |---|---|---|
