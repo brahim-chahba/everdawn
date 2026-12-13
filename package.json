@@ -8,10 +8,11 @@
   },
   "scripts": {
     "test": "node --test",
-    "check": "node --check src/cli.js"
+    "check": "for f in src/*.js; do node --check \"$f\" || exit 1; done && sh -n src/sandbox.sh",
+    "doctor": "sh scripts/doctor.sh"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "license": "MIT",
   "dependencies": {
