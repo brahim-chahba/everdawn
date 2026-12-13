@@ -8,6 +8,8 @@ shift 2
 command -v rsync >/dev/null || { echo "sandbox: rsync is required" >&2; exit 69; }
 quota_mb=${EVERDAWN_SANDBOX_QUOTA_MB:-512}
 case $quota_mb in ""|*[!0-9]*) echo "sandbox: EVERDAWN_SANDBOX_QUOTA_MB must be a whole number" >&2; exit 64;; esac
+timeout_s=${EVERDAWN_SANDBOX_TIMEOUT_S:-60}
+case $timeout_s in ""|*[!0-9]*|0) echo "sandbox: EVERDAWN_SANDBOX_TIMEOUT_S must be a positive whole number" >&2; exit 64;; esac
 
 root=$(mktemp -d "${TMPDIR:-/tmp}/everdawn-sandbox.XXXXXX")
 cleanup() { rm -rf "$root"; }
@@ -23,7 +25,10 @@ unshare --user --map-root-user --mount --pid --fork $net_args sh -eu -c '
   root=$1
   workspace=$2
   quota_mb=$3
-  shift 3
+  timeout_s=$4
+  shift 4
+  # The stop reason goes to fd 3, which the command never receives, so it cannot be forged.
+  report() { { echo "$1" >&3; } 2>/dev/null || true; }
   mount -t tmpfs -o mode=755 tmpfs "$root"
   mkdir -p "$root/usr/local" "$root/etc" "$root/workspace" "$root/tmp" "$root/proc" "$root/dev"
   mount --rbind /usr "$root/usr"
@@ -52,15 +57,30 @@ unshare --user --map-root-user --mount --pid --fork $net_args sh -eu -c '
   [ ! -e /lib ] || ln -s usr/lib "$root/lib"
   [ ! -e /lib64 ] || ln -s usr/lib64 "$root/lib64"
   set +e
+  start=$(date +%s)
   HOME=/tmp PATH=/usr/local/bin:/usr/sbin:/usr/bin:/bin /usr/sbin/chroot "$root" /usr/bin/env -i \
     HOME=/tmp PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 \
-    /bin/sh -c '\''cd /workspace && exec /usr/bin/setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs /usr/bin/prlimit --cpu=60 --as=2147483648 --fsize=67108864 --nofile=256 --nproc=256 /usr/bin/timeout -s KILL 60 "$@"'\'' sh "$@"
+    /bin/sh -c '\''cd /workspace && exec /usr/bin/setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs /usr/bin/prlimit --cpu=60:61 --as=2147483648 --fsize=67108864 --nofile=256 --nproc=256 /usr/bin/timeout -s KILL '\''"$timeout_s"'\'' "$@"'\'' sh "$@" 3>&-
   code=$?
+  elapsed=$(( $(date +%s) - start ))
   set -e
   if [ "$(df -k --output=avail "$root/workspace" | tail -n 1)" -lt 1024 ]; then
     echo "sandbox: workspace quota exceeded (${quota_mb} MiB); changes discarded" >&2
+    report quota
     exit 122
+  fi
+  # 137 (SIGKILL) is a timeout only if the wall-clock limit, measured out here, really elapsed.
+  # CPU soft limit < hard limit, so the CPU ceiling arrives as SIGXCPU (152), not SIGKILL.
+  if [ "$code" -eq 137 ] && [ "$elapsed" -ge "$timeout_s" ]; then
+    report timeout
+  else
+    case $code in
+      137) report killed ;;
+      152) report cpu-limit ;;
+      153) report file-size-limit ;;
+      *) if [ "$code" -gt 128 ]; then report signal; else report exit; fi ;;
+    esac
   fi
   rsync -rlpt --delete --exclude=/.git "$root/workspace/" "$workspace/"
   exit "$code"
-' sh "$root" "$workspace" "$quota_mb" "$@"
+' sh "$root" "$workspace" "$quota_mb" "$timeout_s" "$@"
