@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -159,6 +159,28 @@ test("invalid provider responses are logged with a normalized category", async (
   const failure = events.find((event) => event.type === "provider.call.failed");
   assert.equal(failure.data.category, "invalid-response");
   assert.equal(events.some((event) => event.type === "provider.call.completed"), false);
+});
+
+test("nested repositories do not block checkpoints, provider switches or rollback", async () => {
+  const { run } = await fixture();
+  const tools = new ToolRunner(run);
+  await mkdir(path.join(run.workspace, "sub"));
+  await command(path.join(run.workspace, "sub"), "git", ["init", "--quiet"]);
+  await writeFile(path.join(run.workspace, "sub", "inner.txt"), "inner\n");
+  await tools.invoke("write", { path: "outer.txt", content: "outer\n" }, { operationId: "write-outer" });
+  await mkdir(path.join(run.workspace, "locked"), { mode: 0o000 });
+
+  const saved = await tools.invoke("checkpoint", { reason: "with nested repo" }, { operationId: "checkpoint-nested" }).finally(() => chmod(path.join(run.workspace, "locked"), 0o755));
+  const switched = await switchProvider(run, "claude");
+  assert.equal(switched.changed, true);
+  const events = await run.log.read();
+  const created = events.find((event) => event.type === "checkpoint.created" && event.data.commit === saved.checkpoint);
+  assert.deepEqual(created.data.nestedRepos, ["sub"]);
+  assert.match(await command(run.workspace, "git", ["ls-tree", "-r", "--name-only", saved.checkpoint]), /outer\.txt/);
+
+  await rollback(run);
+  await assert.rejects(readFile(path.join(run.workspace, "outer.txt")), { code: "ENOENT" });
+  await assert.rejects(readFile(path.join(run.workspace, "sub", "inner.txt")), { code: "ENOENT" });
 });
 
 test("paths cannot escape through traversal or symlinks", async () => {
