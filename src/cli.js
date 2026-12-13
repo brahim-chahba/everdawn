@@ -3,6 +3,7 @@ import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { loadEnvFile } from "node:process";
 import { runAgent } from "./agent.js";
+import { extensionDigest, registerExtension } from "./extensions.js";
 import { checkProviderHealth } from "./provider-health.js";
 import { ToolRunner } from "./tools.js";
 import { createRun, homeDirectory, loadRun, observableState, rollback, switchProvider } from "./workspace.js";
@@ -32,7 +33,7 @@ function output(value) {
 }
 
 function usage() {
-  return `Everdawn\n\nCommands:\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider codex|claude|cloud|local]\n  health <provider> [--workspace path]\n  run <run-id> <task> [--max-steps N]\n  switch <run-id> <provider>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n`;
+  return `Everdawn\n\nCommands:\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider codex|claude|cloud|local]\n  health <provider> [--workspace path]\n  run <run-id> <task> [--max-steps N]\n  switch <run-id> <provider>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n  extension digest <dir>\n  extension add <run-id> <dir>\n`;
 }
 
 async function main(argv) {
@@ -58,6 +59,15 @@ async function main(argv) {
     let ids = [];
     try { ids = await readdir(path.join(homeDirectory(), "runs")); } catch (error) { if (error.code !== "ENOENT") throw error; }
     output({ runs: ids.sort() });
+    return;
+  }
+  // Registering extensions is a human CLI action only; the agent's tool surface has no such tool.
+  if (command === "extension" && values[0] === "digest") {
+    output({ digest: await extensionDigest(path.resolve(values[1] ?? ".")) });
+    return;
+  }
+  if (command === "extension" && values[0] === "add") {
+    output(await registerExtension(await loadRun(values[1]), values[2] ?? "."));
     return;
   }
   const run = await loadRun(values[0]);
