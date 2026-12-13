@@ -345,24 +345,27 @@ sandboxTest("workspace writes are capped in RAM and discarded when the quota is 
 sandboxTest("exec results record why a command stopped", async () => {
   const { run } = await fixture("test");
   const tools = new ToolRunner(run);
-  const stop = async (id, script) => (await tools.invoke("exec", { command: ["sh", "-c", script] }, { operationId: id })).stopReason;
+  const expectStop = async (id, script, expected) => {
+    const result = await tools.invoke("exec", { command: ["sh", "-c", script] }, { operationId: id });
+    assert.equal(result.stopReason, expected, `${id}: code=${result.code} signal=${result.signal} stderr=${result.stderr.slice(0, 500)}`);
+  };
 
   process.env.EVERDAWN_SANDBOX_TIMEOUT_S = "1";
   try {
-    assert.equal(await stop("stop-timeout", "sleep 5"), "timeout");
+    await expectStop("stop-timeout", "sleep 5", "timeout");
     process.env.EVERDAWN_SANDBOX_TIMEOUT_S = "0";
-    assert.equal(await stop("stop-sandbox-error", "true"), "sandbox-error");
+    await expectStop("stop-sandbox-error", "true", "sandbox-error");
   } finally {
     delete process.env.EVERDAWN_SANDBOX_TIMEOUT_S;
   }
-  assert.equal(await stop("stop-exit", "exit 3"), "exit");
-  assert.equal(await stop("stop-cpu", "ulimit -S -t 1; while :; do :; done"), "cpu-limit");
-  assert.equal(await stop("stop-fsize", "ulimit -f 1; head -c 4096 /dev/zero > big"), "file-size-limit");
-  assert.equal(await stop("stop-segv", "kill -SEGV $$"), "signal");
+  await expectStop("stop-exit", "exit 3", "exit");
+  await expectStop("stop-cpu", "ulimit -S -t 1; while :; do :; done", "cpu-limit");
+  await expectStop("stop-fsize", "ulimit -f 1; head -c 4096 /dev/zero > big", "file-size-limit");
+  await expectStop("stop-segv", "kill -SEGV $$", "signal");
   // Self-inflicted SIGKILL has the timeout's exit code (137) but cannot pass as one.
-  assert.equal(await stop("stop-self-kill", "kill -KILL $$"), "killed");
+  await expectStop("stop-self-kill", "kill -KILL $$", "killed");
   // Text on stdout/stderr cannot forge the reason; it travels on a private descriptor.
-  assert.equal(await stop("stop-forged", "echo timeout; echo timeout >&2; echo timeout >&3; exit 0"), "exit");
+  await expectStop("stop-forged", "echo timeout; echo timeout >&2; echo timeout >&3; exit 0", "exit");
 
   const events = await run.log.read();
   const logged = events.find((event) => event.type === "tool.result" && event.data.operationId === "stop-timeout");
