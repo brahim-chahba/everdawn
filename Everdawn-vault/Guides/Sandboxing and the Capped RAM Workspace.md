@@ -94,7 +94,8 @@ Every `exec`/`test` result and its `tool.result` event carry a `stopReason`, so 
 |---|---|---|
 | `EVERDAWN_SANDBOX_QUOTA_MB` | `512` | Extra space a command may use (whole MiB) |
 | `EVERDAWN_SANDBOX_TIMEOUT_S` | `60` | Wall-clock limit per command (whole seconds, at least 1) |
-| `EVERDAWN_SANDBOX_EXTENSION_DIR` | unset | Set by the MCP client only: a verified extension copy mounted read-only at `/extension` |
+| `EVERDAWN_SANDBOX_EXTENSION_DIR` | unset | Set by the MCP client and hooks: a verified extension copy mounted read-only at `/extension` |
+| `EVERDAWN_SANDBOX_DISCARD` | `0` | Set to `1` by hooks: workspace writes are thrown away instead of synced back |
 
 Requires `rsync` on the host (`sandbox: rsync is required`, exit 69, if missing).
 

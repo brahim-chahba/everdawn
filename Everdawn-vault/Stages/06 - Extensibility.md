@@ -4,7 +4,7 @@ tags:
   - stage
   - stage-6
 stage: 6
-state: in-progress
+state: completed
 updated: 2026-12-13
 ---
 
@@ -18,7 +18,7 @@ Extensions (skills, hooks, later MCP servers) are **untrusted until proven other
 | 2 | Capability scopes: tool calls checked against the active extension; it can only narrow the run's profile | No | **Done** |
 | 3 | `SKILL.md` into the prompt, marked untrusted with its origin visible | No | **Done** |
 | 4a | MCP client (servers run in the sandbox) | Yes, sandboxed | **Done** |
-| 4b | Lifecycle hooks (sandboxed) | Yes, sandboxed | Next |
+| 4b | Lifecycle hooks (sandboxed, veto-only) | Yes, sandboxed | **Done** |
 
 ## Slice 1 — manifest and pinning
 
@@ -119,6 +119,31 @@ Each call: re-verify the digest → write the verified bytes to a private temp d
 | No reverse channel | server-to-client requests (sampling, roots) get error `-32601` |
 
 Limits: one request per server start (stateless), 60 s per call, stdio transport only. Evidence: `test/mcp.test.js` (4 tests).
+
+## Slice 4b — lifecycle hooks
+
+```json
+"entrypoints": { "hooks": {
+  "pre_plan": { "command": ["node", "/extension/hooks/pre-plan.js"] },
+  "pre_tool": { "command": ["node", "/extension/hooks/pre-tool.js"] }
+} }
+```
+
+A hook reads one JSON event on stdin and prints one JSON answer:
+
+| Event | Input | Answer | Effect |
+|---|---|---|---|
+| `pre_plan` | `{event, run, task}` | `{"decision":"allow","message":"…"}` or `deny` | message joins the prompt as fenced untrusted text; `deny` stops the run |
+| `pre_tool` | `{event, run, tool, args}` | `{"decision":"allow"}` or `{"decision":"deny","reason":"…"}` | `deny` vetoes the call; it runs after profile and scopes, so it can never grant |
+
+Guarantees: sandboxed from the verified read-only copy; **workspace writes discarded**; 10 s limit; any failure blocks (fail closed); needs a `test`/`network-approved` profile and must pass every extension's `commands` scope, checked before an agent run starts. `history` never runs hooks. Each pre_tool call costs one sandbox start. Evidence: `test/hooks.test.js` (5 tests).
+
+## Completion
+
+- **State:** extensions are pinned, narrow the run, reach the AI only as fenced untrusted text, and all extension code (MCP servers, hooks) runs only in the sandbox from verified bytes.
+- **Evidence:** full suite 50/50 with real namespaces; mutation checks on read-only `/extension` and discarded hook writes.
+- **Limits:** `secrets` capability recorded but not enforced (no secret store); MCP stdio only, one request per server start; network host lists not filtered (row 8).
+- **Next:** close Stage 4 (local Ollama), then agree Stage 7 (Productization) with the owner.
 
 ## Open items
 

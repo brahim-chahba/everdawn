@@ -67,15 +67,27 @@ function text(value, name, pattern, hint) {
 
 const SKILL_LIMIT = 32 * 1024;
 
-// MCP servers are extension code: a command run inside the sandbox, with the extension mounted read-only at /extension.
-function mcpServerEntry(name, server) {
-  if (!/^[a-z0-9-]+$/.test(name)) throw new Error("entrypoints.mcp names must be lowercase letters, digits or dashes");
-  onlyKeys(server, ["command"], `entrypoints.mcp.${name}`);
-  const { command } = server;
+const HOOKS = ["pre_plan", "pre_tool"];
+
+// MCP servers and hooks are extension code: commands run inside the sandbox, with the verified
+// extension mounted read-only at /extension.
+function commandEntry(kind, name, entry) {
+  onlyKeys(entry, ["command"], `entrypoints.${kind}.${name}`);
+  const { command } = entry;
   if (!Array.isArray(command) || command.length === 0 || command.some((part) => typeof part !== "string" || !part)) {
-    throw new Error(`entrypoints.mcp.${name}.command must be a non-empty array of strings`);
+    throw new Error(`entrypoints.${kind}.${name}.command must be a non-empty array of strings`);
   }
   return { command };
+}
+
+function mcpServerEntry(name, server) {
+  if (!/^[a-z0-9-]+$/.test(name)) throw new Error("entrypoints.mcp names must be lowercase letters, digits or dashes");
+  return commandEntry("mcp", name, server);
+}
+
+function hookEntry(name, hook) {
+  if (!HOOKS.includes(name)) throw new Error(`entrypoints.hooks names must be one of ${HOOKS.join(", ")}`);
+  return commandEntry("hooks", name, hook);
 }
 
 async function skillEntrypoint(dir, file) {
@@ -129,7 +141,7 @@ async function validate(dir, manifest) {
     },
     entrypoints: {
       ...(entrypoints.skill === undefined ? {} : { skill: await skillEntrypoint(dir, entrypoints.skill) }),
-      hooks: Object.fromEntries(await Promise.all(Object.entries(hooks).map(async ([hook, file]) => [hook, await entrypoint(dir, file, `entrypoints.hooks.${hook}`)]))),
+      hooks: Object.fromEntries(Object.entries(hooks).map(([name, hook]) => [name, hookEntry(name, hook)])),
       mcp: Object.fromEntries(Object.entries(mcp).map(([name, server]) => [name, mcpServerEntry(name, server)])),
     },
     requires_approval: approvals(manifest.requires_approval),

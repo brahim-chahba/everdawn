@@ -12,6 +12,7 @@ timeout_s=${EVERDAWN_SANDBOX_TIMEOUT_S:-60}
 case $timeout_s in ""|*[!0-9]*|0) echo "sandbox: EVERDAWN_SANDBOX_TIMEOUT_S must be a positive whole number" >&2; exit 64;; esac
 extension_dir=${EVERDAWN_SANDBOX_EXTENSION_DIR:-}
 [ -z "$extension_dir" ] || [ -d "$extension_dir" ] || { echo "sandbox: EVERDAWN_SANDBOX_EXTENSION_DIR must be a directory" >&2; exit 64; }
+discard=${EVERDAWN_SANDBOX_DISCARD:-0}
 
 root=$(mktemp -d "${TMPDIR:-/tmp}/everdawn-sandbox.XXXXXX")
 cleanup() { rm -rf "$root"; }
@@ -29,7 +30,8 @@ unshare --user --map-root-user --mount --pid --fork $net_args sh -eu -c '
   quota_mb=$3
   timeout_s=$4
   extension_dir=$5
-  shift 5
+  discard=$6
+  shift 6
   # The stop reason goes to fd 3, which the command never receives, so it cannot be forged.
   report() { { echo "$1" >&3; } 2>/dev/null || true; }
   mount -t tmpfs -o mode=755 tmpfs "$root"
@@ -90,6 +92,7 @@ unshare --user --map-root-user --mount --pid --fork $net_args sh -eu -c '
       *) if [ "$code" -gt 128 ]; then report signal; else report exit; fi ;;
     esac
   fi
-  rsync -rlpt --delete --exclude=/.git "$root/workspace/" "$workspace/"
+  # Hooks advise or block; they never change the workspace, so their writes are thrown away.
+  [ "$discard" = 1 ] || rsync -rlpt --delete --exclude=/.git "$root/workspace/" "$workspace/"
   exit "$code"
-' sh "$root" "$workspace" "$quota_mb" "$timeout_s" "$extension_dir" "$@"
+' sh "$root" "$workspace" "$quota_mb" "$timeout_s" "$extension_dir" "$discard" "$@"

@@ -88,12 +88,17 @@ function session(workspace, extensionDir, command, method, params) {
   });
 }
 
-export async function callMcp(workspace, server, method, params) {
-  const { contents } = await verifiedSnapshot(server.extension);
+// Runs `action(dir)` with a private, verified copy of the extension; refuses a changed extension.
+export async function withVerifiedCopy(extension, action) {
+  const { contents } = await verifiedSnapshot(extension);
   const dir = await materialize(contents);
   try {
-    return await session(workspace, dir, server.command, method, params);
+    return await action(dir);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+export async function callMcp(workspace, server, method, params) {
+  return withVerifiedCopy(server.extension, (dir) => session(workspace, dir, server.command, method, params));
 }
