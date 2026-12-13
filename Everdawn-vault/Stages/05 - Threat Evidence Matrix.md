@@ -25,13 +25,13 @@ Each row maps a threat to its enforcement boundary and the executable check that
 | 9 | Privilege escalation (mount, mknod, caps) | `setpriv` drops caps, `no_new_privs` | *privileged operations are denied…* | — | Covered |
 | 10 | Persistence outside workspace | ephemeral tmpfs root; ro `/usr`, `/etc` | same test | — | Covered |
 | 11 | CPU / memory / fd / process / time / output exhaustion | `prlimit`, `timeout -s KILL 60`, `limited()` | *commands inherit deterministic resource ceilings…* | — | Covered |
-| 12 | **Disk exhaustion of the host** (workspace lives on host disk) | `RLIMIT_FSIZE` is per-file only | none | — | **GAP — next slice** |
+| 12 | Disk exhaustion of the host (workspace lives on host disk) | `exec` runs on a RAM copy (tmpfs) capped at size + `EVERDAWN_SANDBOX_QUOTA_MB` (512); quota hit → exit 122, nothing synced back | *workspace writes are capped in RAM and discarded when the quota is exceeded* | userns; RAM available for the cap | **Fixed 2026-12-13** |
 | 13 | Checkpoint/history tampering from `exec` | `.git` read-only (row 4) | covered indirectly by row 4 | — | Covered |
 | 14 | Event log tampering | hash chain; log outside sandbox mount | *event log is append-only and hash chained* | host user trusted (no external anchor) | Covered |
 | 15 | Empty nested repo makes `checkpoint` fail (`does not have a commit checked out`) | none | reproduced manually | — | **GAP (availability)** |
-| 16 | Resource-limit kills indistinguishable in history (timeout vs signal vs quota) | none | none | — | **GAP (observability)** |
+| 16 | Resource-limit kills indistinguishable in history (timeout vs signal) | quota now distinct: exit 122 + stderr message | quota case only | — | **GAP (timeout/signal observability)** |
 | 17 | Local provider unvalidated | — | — | needs owner endpoint/model | Open |
 
 ## Next smallest slice
 
-Row 12: a sandboxed command can fill the host disk through many sub-64 MiB files. Smallest fix is to mount the workspace on a size-capped filesystem, or to check aggregate size after each `exec` and fail it. Decide which before coding.
+Row 15: an empty nested repo created by `exec` makes `checkpoint` fail (`git add -A`: "does not have a commit checked out"), blocking checkpoints and provider switches for the rest of the run. Then row 16. How the sandbox works: [[Sandboxing and the Capped RAM Workspace]].

@@ -257,6 +257,30 @@ sandboxTest("commands run rootlessly in an isolated filesystem with network deni
   }
 });
 
+sandboxTest("workspace writes are capped in RAM and discarded when the quota is exceeded", async () => {
+  const { run } = await fixture("test");
+  const tools = new ToolRunner(run);
+  process.env.EVERDAWN_SANDBOX_QUOTA_MB = "4";
+  try {
+    const flood = await tools.invoke("exec", {
+      command: ["sh", "-c", "printf changed > hello.txt; for i in 1 2 3; do head -c 2097152 /dev/zero > big$i || exit 1; done"],
+    }, { operationId: "exec-disk-flood" });
+    assert.equal(flood.code, 122);
+    assert.match(flood.stderr, /workspace quota exceeded/);
+    assert.equal(await readFile(path.join(run.workspace, "hello.txt"), "utf8"), "hello\n");
+    await assert.rejects(readFile(path.join(run.workspace, "big1")), { code: "ENOENT" });
+
+    const failed = await tools.invoke("exec", {
+      command: ["sh", "-c", "printf partial > partial.txt; rm hello.txt; exit 3"],
+    }, { operationId: "exec-failed-keeps-work" });
+    assert.equal(failed.code, 3);
+    assert.equal(await readFile(path.join(run.workspace, "partial.txt"), "utf8"), "partial");
+    await assert.rejects(readFile(path.join(run.workspace, "hello.txt")), { code: "ENOENT" });
+  } finally {
+    delete process.env.EVERDAWN_SANDBOX_QUOTA_MB;
+  }
+});
+
 sandboxTest("commands inherit deterministic resource ceilings and output is capped", async () => {
   const { run } = await fixture("test");
   const tools = new ToolRunner(run);
