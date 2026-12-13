@@ -33,7 +33,7 @@ function output(value) {
 }
 
 function usage() {
-  return `Everdawn\n\nCommands:\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider codex|claude|cloud|local]\n  health <provider> [--workspace path]\n  run <run-id> <task> [--max-steps N]\n  switch <run-id> <provider>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n  extension digest <dir>\n  extension add <run-id> <dir>\n`;
+  return `Everdawn\n\nCommands:\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider codex|claude|cloud|local]\n  health <provider> [--workspace path]\n  run <run-id> <task> [--max-steps N]\n  switch <run-id> <provider>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network] [--approve action,...]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n  extension digest <dir>\n  extension add <run-id> <dir>\n`;
 }
 
 async function main(argv) {
@@ -71,7 +71,11 @@ async function main(argv) {
     return;
   }
   const run = await loadRun(values[0]);
-  const context = { approveNetwork: command === "tool" && args.includes("--approve-network") };
+  // Approvals come only from a human typing a single `tool` command; `run` (the agent loop) never gets any.
+  const context = {
+    approveNetwork: command === "tool" && args.includes("--approve-network"),
+    approvals: command === "tool" ? (option(args, "--approve", "") ?? "").split(",").filter(Boolean) : [],
+  };
   const tools = new ToolRunner(run, context);
   if (command === "switch") output(await switchProvider(run, values[1]));
   else if (command === "tool") output(await tools.invoke(values[1], JSON.parse(values[2] ?? "{}"), { operationId: option(args, "--operation-id") }));

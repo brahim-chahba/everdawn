@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { extensionDigest, registerExtension, registeredExtensions } from "../src/extensions.js";
+import { authorizeExtensions, extensionDigest, registerExtension, registeredExtensions } from "../src/extensions.js";
+import { ToolRunner } from "../src/tools.js";
 import { createRun } from "../src/workspace.js";
 
 const cli = fileURLToPath(new URL("../src/cli.js", import.meta.url));
@@ -22,7 +23,7 @@ function run(executable, args, options = {}) {
   });
 }
 
-async function fixture() {
+async function fixture(profile = "edit") {
   const root = await mkdtemp(path.join(os.tmpdir(), "everdawn-ext-"));
   const source = path.join(root, "source");
   await mkdir(source);
@@ -31,7 +32,7 @@ async function fixture() {
   await run("git", ["add", "."], { cwd: source });
   await run("git", ["commit", "--quiet", "-m", "base"], { cwd: source });
   const home = path.join(root, "home");
-  return { root, home, run: await createRun(source, "edit", "codex", home) };
+  return { root, home, run: await createRun(source, profile, "codex", home) };
 }
 
 function manifest(overrides = {}) {
@@ -143,4 +144,81 @@ test("the CLI computes digests and registers extensions; the agent tool surface 
   const viaTool = await run(process.execPath, [cli, "tool", everdawnRun.id, "extension", JSON.stringify({ path: dir })], { env });
   assert.equal(viaTool.code, 1);
   assert.match(viaTool.stderr, /extension is denied by edit/);
+});
+
+test("registered extensions narrow file tools to their declared scopes", async () => {
+  const { root, run: everdawnRun } = await fixture();
+  await registerExtension(everdawnRun, await extension(root, "refactor"));
+  const tools = new ToolRunner(everdawnRun);
+
+  assert.match((await tools.invoke("read", { path: "a.txt" })).content, /a/);
+  assert.ok((await tools.invoke("list", { path: "." })).entries.length > 0);
+  await tools.invoke("write", { path: "src/new.js", content: "x\n" }, { operationId: "write-in-scope" });
+  await assert.rejects(tools.invoke("write", { path: "a.txt", content: "x" }, { operationId: "write-out" }), /org\.example\.refactor: a\.txt is outside filesystem\.write/);
+  await assert.rejects(tools.invoke("move", { from: "a.txt", to: "src/a.txt" }, { operationId: "move-out" }), /a\.txt is outside filesystem\.write/);
+  await assert.rejects(tools.invoke("remove", { path: "src/new.js" }, { operationId: "remove-1" }), /filesystem\.remove requires explicit approval/);
+
+  const approved = new ToolRunner(everdawnRun, { approvals: ["filesystem.remove"] });
+  assert.equal((await approved.invoke("remove", { path: "src/new.js" }, { operationId: "remove-2" })).removed, true);
+
+  const decisions = (await everdawnRun.log.read()).filter((event) => event.type === "policy.decision");
+  const denied = decisions.find((event) => event.data.operationId === "write-out");
+  assert.equal(denied.data.allowed, false);
+  const allowed = decisions.find((event) => event.data.operationId === "write-in-scope");
+  assert.deepEqual(allowed.data.extensions, ["org.example.refactor"]);
+});
+
+test("extension scopes only narrow the run profile, never widen it", async () => {
+  const { root, run: everdawnRun } = await fixture("read-only");
+  await registerExtension(everdawnRun, await extension(root, "refactor"));
+  const tools = new ToolRunner(everdawnRun);
+  await assert.rejects(tools.invoke("write", { path: "src/new.js", content: "x" }, { operationId: "w" }), /write is denied by read-only/);
+});
+
+test("extension scopes govern commands, network, approvals and directory reads", () => {
+  const base = {
+    id: "org.example.one",
+    capabilities: { filesystem: { read: ["workspace/src/**"], write: [] }, commands: ["npm"], network: { allow: [] }, secrets: [] },
+    requires_approval: [],
+  };
+  const check = (extensions, tool, args, context) => authorizeExtensions(extensions, tool, args, context);
+
+  assert.equal(check([base], "exec", { command: ["npm", "test"] }).allowed, true);
+  assert.equal(check([base], "exec", { command: ["/usr/bin/npm", "test"] }).allowed, true);
+  assert.match(check([base], "exec", { command: ["sh", "-c", "npm test"] }).reason, /command sh is not in capabilities\.commands/);
+  assert.match(check([base], "exec", { command: ["npm", "ci"], network: true }).reason, /network is not in capabilities\.network\.allow/);
+  const networked = { ...base, capabilities: { ...base.capabilities, network: { allow: ["registry.npmjs.org"] } } };
+  assert.equal(check([networked], "exec", { command: ["npm", "ci"], network: true }).allowed, true);
+
+  const gated = { ...base, requires_approval: ["commands.exec"] };
+  assert.match(check([gated], "test", { command: ["npm", "test"] }).reason, /commands\.exec requires explicit approval/);
+  assert.equal(check([gated], "test", { command: ["npm", "test"] }, { approvals: ["commands.exec"] }).allowed, true);
+
+  assert.match(check([base], "list", { path: "." }).reason, /\. is outside filesystem\.read/);
+  assert.equal(check([base], "list", { path: "src" }).allowed, true);
+  assert.match(check([base], "diff", {}).reason, /outside filesystem\.read/);
+  assert.equal(check([base], "history", {}).allowed, true);
+
+  const other = { ...base, id: "org.example.two", capabilities: { ...base.capabilities, commands: ["node"] } };
+  assert.match(check([base, other], "exec", { command: ["npm", "test"] }).reason, /org\.example\.two: command npm/);
+});
+
+test("unknown approval names are rejected at registration", async () => {
+  const { root, run: everdawnRun } = await fixture();
+  const dir = await extension(root, "approvals", { requires_approval: ["network.new_domain"] });
+  await assert.rejects(registerExtension(everdawnRun, dir), /requires_approval entries must be one of/);
+});
+
+test("only the human CLI can grant an extension approval", async () => {
+  const { root, home, run: everdawnRun } = await fixture();
+  await registerExtension(everdawnRun, await extension(root, "refactor"));
+  const env = { ...process.env, EVERDAWN_HOME: home };
+  const tool = (...args) => run(process.execPath, [cli, "tool", everdawnRun.id, ...args], { env });
+
+  assert.equal((await tool("write", JSON.stringify({ path: "src/x.js", content: "x" }), "--operation-id", "w1")).code, 0);
+  const refused = await tool("remove", JSON.stringify({ path: "src/x.js" }), "--operation-id", "r1");
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /filesystem\.remove requires explicit approval/);
+  const approved = await tool("remove", JSON.stringify({ path: "src/x.js" }), "--operation-id", "r2", "--approve", "filesystem.remove");
+  assert.equal(approved.code, 0, approved.stderr);
 });
