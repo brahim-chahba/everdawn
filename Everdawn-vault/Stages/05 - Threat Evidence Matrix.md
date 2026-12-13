@@ -1,0 +1,37 @@
+---
+tags:
+  - everdawn
+  - stage-5
+  - security
+stage: 5
+state: in-progress
+updated: 2026-12-13
+---
+
+# Stage 5 threat/evidence matrix
+
+Each row maps a threat to its enforcement boundary and the executable check that proves it. Test names refer to `test/harness.test.js`. "Sandbox" tests need unprivileged user namespaces (skipped with `EVERDAWN_SKIP_SANDBOX=1`).
+
+| # | Threat | Boundary | Evidence | Assumption | Status |
+|---|---|---|---|---|---|
+| 1 | Prompt injection elevates a read-only run | `authorize()` before `tool.request` (`policy.js`) | *repository prompt injection cannot elevate a read-only run* | — | Covered |
+| 2 | File tools escape via `..` or symlinks | `safePath()` (`tools.js`) | *paths cannot escape through traversal or symlinks* | — | Covered |
+| 3 | **Host git runs workspace-controlled `.git/config` written by file tools** (edit profile → host code execution) | `safePath()` denies any `.git` component | *file tools cannot touch git metadata that host-side git would execute* | — | **Fixed 2026-12-13** |
+| 4 | **Same, written by sandboxed `exec`** into top-level `.git` | `.git` bind-mounted read-only (`sandbox.sh`) | *sandboxed commands cannot plant host-side git execution* | userns | **Fixed 2026-12-13** |
+| 5 | **Same, via a nested repo** (`sub/.git/config`) that host `git add/status` descends into | host `git()` passes `-c core.fsmonitor=false` (inherited by child git) | same test, nested case | git honours `-c` over repo config | **Fixed 2026-12-13** |
+| 6 | Sandboxed command reads host files | user+mount ns, tmpfs root, chroot | *commands run rootlessly…* (host path → ENOENT) | userns; Docker needs `seccomp=unconfined` | Covered |
+| 7 | Host secrets leak via environment | `env -i` | same test (`EVERDAWN_EVAL_SECRET` absent) | — | Covered |
+| 8 | Network exfiltration / cloud metadata | net namespace (default deny) | same test (1.1.1.1, 169.254.169.254) | — | Covered for deny; `network-approved` has **no egress filter** |
+| 9 | Privilege escalation (mount, mknod, caps) | `setpriv` drops caps, `no_new_privs` | *privileged operations are denied…* | — | Covered |
+| 10 | Persistence outside workspace | ephemeral tmpfs root; ro `/usr`, `/etc` | same test | — | Covered |
+| 11 | CPU / memory / fd / process / time / output exhaustion | `prlimit`, `timeout -s KILL 60`, `limited()` | *commands inherit deterministic resource ceilings…* | — | Covered |
+| 12 | **Disk exhaustion of the host** (workspace lives on host disk) | `RLIMIT_FSIZE` is per-file only | none | — | **GAP — next slice** |
+| 13 | Checkpoint/history tampering from `exec` | `.git` read-only (row 4) | covered indirectly by row 4 | — | Covered |
+| 14 | Event log tampering | hash chain; log outside sandbox mount | *event log is append-only and hash chained* | host user trusted (no external anchor) | Covered |
+| 15 | Empty nested repo makes `checkpoint` fail (`does not have a commit checked out`) | none | reproduced manually | — | **GAP (availability)** |
+| 16 | Resource-limit kills indistinguishable in history (timeout vs signal vs quota) | none | none | — | **GAP (observability)** |
+| 17 | Local provider unvalidated | — | — | needs owner endpoint/model | Open |
+
+## Next smallest slice
+
+Row 12: a sandboxed command can fill the host disk through many sub-64 MiB files. Smallest fix is to mount the workspace on a size-capped filesystem, or to check aggregate size after each `exec` and fail it. Decide which before coding.

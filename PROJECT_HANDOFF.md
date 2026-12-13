@@ -1,7 +1,7 @@
 ## Active pre-alignment
 
-- **Agent/status:** Claude Code — took over from Mercury (mib) on 2026-12-13; recovery complete, awaiting WSL verification and commit
-- **Result:** The shared-mount merge had reverted Mercury's Stage 4/5 edits to tracked files. They were restored from `/workspace/Everdawn-harness.rar` on branch `recover/stage4-5` (providers, agent, cli, sandbox.sh, harness tests, package files, handoff, vault home/timeline). Re-gated the "remain observable" test with `sandboxTest` (Mercury's copy predated 098353b).
-- **Verified:** In the Claude Code container (no `unshare`), `EVERDAWN_SKIP_SANDBOX=1 npm test` = 18 pass / 4 skip / 0 fail; `npm run check` and `git diff --check` pass. Full 22/22 must be run on Ubuntu/WSL.
-- **Scope:** No new behavior; restoration only. Not yet committed.
-- **Checkpoint:** Run `npm test` on WSL (expect 22/22), commit the branch, then build the Stage 5 threat/evidence matrix and pick its first uncovered high-impact threat. Local-provider validation still needs an owner-supplied endpoint/model. `graphify-out/` reflects the Dec 11 tree (matches restored code).
+- **Agent/status:** Claude Code — HANDED OFF (2026-12-13). Next agent may take the baton by rewriting this entry.
+- **Result:** Fixed a host code-execution escape: host-side `git` (status/add/diff in `src/workspace.js`) executed `core.fsmonitor` from workspace-controlled git config. Three vectors, all reproduced then closed: `write` tool to `.git/config` (edit profile), sandboxed `exec` to `.git/config`, and a nested repo `sub/.git/config`. Fixes: `safePath` denies `.git` components; `sandbox.sh` mounts `.git` read-only; host `git()` runs with `-c core.fsmonitor=false`.
+- **Verified:** Full `npm test` = **24/24, 0 skipped** in the Claude Code container (real namespaces); `npm run check`, `git diff --check` pass; the new sandbox test fails without the `workspace.js` fix.
+- **Scope:** Committed locally, not pushed (container has no GitHub credentials). Branches: `recover/stage4-5` (`9b01274`, recovery) → `fix/host-git-exec` (`aa6f40f` fix + tests, then this docs commit). Merge via two stacked PRs: recovery → `main` first, then the fix. Matrix: `Everdawn-vault/Stages/05 - Threat Evidence Matrix.md`.
+- **Checkpoint:** Matrix row 12 — aggregate disk quota for `exec` (choose capped mount vs post-exec size check first). Also open: row 15 (empty nested repo breaks checkpoint), row 16 (kill-reason observability). Graphify is stale for `src/tools.js`, `src/sandbox.sh`, `src/workspace.js`, `test/harness.test.js` — cache-first refresh only those.
