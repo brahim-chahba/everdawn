@@ -21,7 +21,7 @@ Each row maps a threat to its enforcement boundary and the executable check that
 | 5 | **Same, via a nested repo** (`sub/.git/config`) that host `git add/status` descends into | host `git()` passes `-c core.fsmonitor=false` (inherited by child git) | same test, nested case | git honours `-c` over repo config | **Fixed 2026-12-13** |
 | 6 | Sandboxed command reads host files | user+mount ns, tmpfs root, chroot | *commands run rootlessly…* (host path → ENOENT) | userns; Docker needs `seccomp=unconfined` | Covered |
 | 7 | Host secrets leak via environment | `env -i` | same test (`EVERDAWN_EVAL_SECRET` absent) | — | Covered |
-| 8 | Network exfiltration / cloud metadata | net namespace (default deny) | same test (1.1.1.1, 169.254.169.254) | — | Covered for deny; `network-approved` has **no egress filter** |
+| 8 | Network exfiltration / cloud metadata | net namespace (default deny); `network-approved` shares the host network | same test (1.1.1.1, 169.254.169.254) | rootless filtering needs `passt` (pasta) + `nftables` in the image | Deny path covered. **Owner decision 2026-12-13:** approved runs get the whole internet, minus a user-specified block list; link-local/metadata (`169.254.0.0/16`) always blocked. **Not yet enforced.** |
 | 9 | Privilege escalation (mount, mknod, caps) | `setpriv` drops caps, `no_new_privs` | *privileged operations are denied…* | — | Covered |
 | 10 | Persistence outside workspace | ephemeral tmpfs root; ro `/usr`, `/etc` | same test | — | Covered |
 | 11 | CPU / memory / fd / process / time / output exhaustion | `prlimit` (CPU soft 60 / hard 61), `timeout -s KILL` (`EVERDAWN_SANDBOX_TIMEOUT_S`, 60), `limited()` | *commands inherit deterministic resource ceilings…* | — | Covered |
@@ -34,4 +34,4 @@ Each row maps a threat to its enforcement boundary and the executable check that
 
 ## Next smallest slice
 
-Stage 5 code gaps (rows 3–5, 12, 15, 16) are closed. Remaining: row 8 — the `network-approved` profile has no egress filter (decide allow-list design with the owner before coding), and row 17 — local provider needs an owner-supplied endpoint/model. How the sandbox works: [[Sandboxing and the Capped RAM Workspace]].
+Stage 5 code gaps (rows 3–5, 12, 15, 16) are closed. Row 8: implement the owner's network policy (whole internet, user block list, metadata always blocked) once the owner picks the enforcement approach and adds the needed packages to the images. Row 17: local provider deferred by owner (Ollama on Windows, reached at `http://host.docker.internal:11434/v1`). How the sandbox works: [[Sandboxing and the Capped RAM Workspace]].
