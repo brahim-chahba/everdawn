@@ -1,0 +1,79 @@
+# Everdawn
+
+A local, policy-gated, provider-portable harness for AI software agents.
+
+The AI only *proposes* actions. Everdawn decides whether each one is allowed, runs commands in a rootless sandbox, and records everything in a hash-chained event log. You can switch AI provider mid-task (Codex, Claude, an OpenAI-compatible cloud API, or a local model) and roll back to any checkpoint.
+
+Everdawn is the foundation for a larger goal: a multi-agent software-engineering ecosystem that is secure by construction and measured by tests rather than claims.
+
+## Status
+
+Stages 0–6 of the roadmap are complete: a working CLI, four provider adapters, a hardened sandbox and a secure extension system. 51 tests, including one end-to-end agent run through the CLI.
+
+## Requirements
+
+- Linux (or WSL2), **Node.js 22+**, git, rsync, util-linux and coreutils
+- Unprivileged user namespaces for the sandbox. In Docker, add `security_opt: [seccomp=unconfined]`; Ubuntu 24.04+ may need `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0`.
+
+```bash
+npm ci
+npm run doctor   # checks Node, tools and user namespaces, and starts the sandbox once
+npm test         # full suite; on machines without user namespaces: EVERDAWN_SKIP_SANDBOX=1 npm test
+```
+
+## Quick start
+
+```bash
+node src/cli.js create path/to/repo --profile test --provider claude   # prints a run id
+node src/cli.js run <run-id> "add input validation to the signup form"
+node src/cli.js status <run-id>           # files changed, diff, recent events
+node src/cli.js switch <run-id> codex     # continue with another provider
+node src/cli.js rollback <run-id>         # back to the baseline checkpoint
+```
+
+Every run works on its own git clone under `.everdawn/runs/<id>/`; your repository is never modified.
+
+| Command | Purpose |
+|---|---|
+| `create <repo> [--profile …] [--provider …]` | New run on a private clone |
+| `run <id> <task> [--max-steps N]` | Autonomous agent loop |
+| `tool <id> <tool> '<json>' [--approve-network] [--approve action,…]` | One manual, human-approved tool call |
+| `status`, `history`, `switch`, `rollback`, `runs` | Inspect and control runs |
+| `health <provider>` | Live provider check |
+| `extension digest <dir>`, `extension add <id> <dir>` | Pin and register an extension |
+
+Providers: `codex` and `claude` use their official SDKs; `cloud` uses an OpenAI-compatible Responses API (`EVERDAWN_CLOUD_API_KEY` or `OPENAI_API_KEY`, `EVERDAWN_CLOUD_MODEL`, optional `EVERDAWN_CLOUD_BASE_URL`); `local` uses an OpenAI-compatible Chat Completions endpoint (`EVERDAWN_LOCAL_BASE_URL`, `EVERDAWN_LOCAL_MODEL`).
+
+## Security model
+
+| Layer | Guarantee |
+|---|---|
+| Profiles (`read-only`, `edit`, `test`, `network-approved`) | Which tools a run may use at all |
+| Approvals | Network and sensitive actions need a human `--approve…` on a single manual command; autonomous runs never get them |
+| Sandbox | Commands run rootless with no network, no host files, no capabilities, CPU/memory/file/process/time limits and a RAM workspace capped at size + 512 MiB |
+| Host git hardening | Workspace-controlled git config can never execute on the host |
+| Event log | Append-only and hash-chained; every decision, call and result is recorded with a stop reason |
+
+## Extensions
+
+Extensions add skills, lifecycle hooks and MCP servers, and are **untrusted until proven otherwise**:
+
+- **Pinned** by a SHA-256 digest over all files and the manifest; any change is rejected.
+- **Scoped**: each declares the files, commands and network it needs and can only *narrow* what a run allows.
+- **Fenced**: skill text reaches the model as marked untrusted input with its origin shown.
+- **Sandboxed**: MCP servers and hooks run only inside the sandbox from verified, read-only copies; hooks can veto but never grant.
+
+See `Everdawn-vault/Stages/06 - Extensibility.md` for the manifest format.
+
+## Repository layout
+
+```text
+src/        CLI, agent loop, policy, tools, sandbox, extensions, MCP client, hooks
+test/       node:test suites (unit, sandbox, end-to-end)
+scripts/    doctor.sh
+Everdawn-vault/   design notes, stage records, threat/evidence matrix, diagrams (Obsidian vault)
+```
+
+## License
+
+[MIT](LICENSE)
