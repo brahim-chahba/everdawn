@@ -49,6 +49,13 @@ Context budget: each prompt is fitted to a per-provider token budget (32k for `c
 
 Memory: notes persist across runs in two scopes, global (yours, for preferences) and per repository (keyed by its root commit, so every clone shares them). The agent can only save repository notes, through the `remember` tool (edit profiles and up, at most 500 characters, refused if it looks like a secret, 50 notes per scope). Notes reach the model fenced with the run's nonce: owner notes first, agent notes marked untrusted, and none of them can change policy.
 
+Routing (optional): put rules in `.everdawn/routing.json`. Each phase maps to one provider, and each failure category maps to an ordered list of fallback providers; there is no scoring. The phase comes from the agent's plan: `plan` until one exists, `implement` while steps are open, `verify` when all are done. On a configured failure (`quota`, `network`, `logged-out`, `configuration`, `invalid-response`, `provider`) the run switches through a checkpoint and retries the same step, and a provider that failed is not routed to again in that run. Every choice is logged as `routing.decision` with its rule.
+
+```json
+{ "phases": { "plan": "claude", "implement": "codex", "verify": "claude" },
+  "fallback": { "quota": ["claude", "cloud"], "network": ["local"] } }
+```
+
 ## Security model
 
 | Layer | Guarantee |
