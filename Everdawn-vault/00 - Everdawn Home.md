@@ -15,7 +15,7 @@ A persistent project memory for the research, design, implementation, and evolut
 2. **Reviewed and reframed foundation:** [[harness-Everd]]
 3. **First-build specification:** [[First-build]]
 4. **Chronology and current position:** [[01 - Project Timeline]]
-5. **Latest accomplished state:** [[2026-12-11 - Stage 5 Adversarial Evaluation and Graphify Review]]
+5. **Latest accomplished state:** [[07 - Intelligence]]
 
 ## Working rule
 
