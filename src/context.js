@@ -13,7 +13,12 @@ export function contextBudget(provider, env = process.env) {
   return Number.isInteger(override) && override > 0 ? override : DEFAULT_BUDGET[provider] ?? 8_000;
 }
 
-const bookkeeping = new Set(["provider.call.started", "provider.call.completed"]);
+// The plan always travels in the context header, so its events are not repeated in the history.
+const bookkeeping = new Set(["provider.call.started", "provider.call.completed", "plan.updated"]);
+
+export function currentPlan(events) {
+  return events.findLast((event) => event.type === "plan.updated")?.data.steps ?? null;
+}
 const relevant = (event) => !bookkeeping.has(event.type) && !(event.type === "policy.decision" && event.data.allowed);
 
 // Clips so the string's JSON encoding (quotes, escaped newlines) fits in `max` characters.
@@ -61,6 +66,8 @@ export async function buildContext(run, availableChars) {
     head: state.head,
     status: clip(state.status, 4_000),
   };
+  const plan = currentPlan(events);
+  if (plan) context.plan = plan;
   room -= size(context);
 
   const history = events.filter(relevant);

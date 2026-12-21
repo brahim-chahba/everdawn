@@ -4,10 +4,10 @@ import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { runAgent } from "../src/agent.js";
+import { runAgent, validatePlan } from "../src/agent.js";
 import { buildContext, compactEvent, contextBudget, estimateTokens } from "../src/context.js";
 import { ToolRunner } from "../src/tools.js";
-import { createRun } from "../src/workspace.js";
+import { createRun, switchProvider } from "../src/workspace.js";
 
 function git(cwd, ...args) {
   const result = spawnSync("git", args, { cwd, encoding: "utf8" });
@@ -90,4 +90,41 @@ test("a generous budget keeps recent events in full", async () => {
   assert.ok(context.events.every((item) => typeof item === "object"));
   assert.ok(context.events.some((item) => item.data?.operationId === "r1" && item.type === "tool.result"));
   assert.equal(estimateTokens("abcd"), 1);
+});
+
+test("a plan is recorded, survives a provider switch, and its open steps are reported", async () => {
+  const run = await fixture({ "small.txt": "hi\n" });
+  const tools = new ToolRunner(run);
+  let calls = 0;
+  await runAgent(run, tools, "edit then test", {
+    providerCall: async () => {
+      calls += 1;
+      if (calls === 1) return JSON.stringify({ kind: "plan", steps: ["edit small.txt", "check the diff"] });
+      if (calls === 2) return JSON.stringify({ kind: "tool", id: "p1", tool: "patch", args: { path: "small.txt", old: "hi", new: "hello" } });
+      if (calls === 3) return JSON.stringify({ kind: "plan", steps: [{ text: "edit small.txt", status: "done" }, { text: "check the diff", status: "pending" }] });
+      return JSON.stringify({ kind: "final", summary: "handing over" });
+    },
+  });
+  await switchProvider(run, "claude");
+  let seen;
+  const result = await runAgent(run, tools, "continue", {
+    providerCall: async (provider, prompt) => {
+      assert.equal(provider, "claude");
+      seen = JSON.parse(prompt.match(/^\{"run".*$/m)[0]).plan;
+      return JSON.stringify({ kind: "final", summary: "stopped early" });
+    },
+  });
+  assert.deepEqual(seen, [{ text: "edit small.txt", status: "done" }, { text: "check the diff", status: "pending" }]);
+  assert.equal(result.openSteps, 1);
+  const events = await run.log.read();
+  assert.equal(events.filter((event) => event.type === "plan.updated").length, 2);
+  assert.equal(events.at(-1).data.openSteps, 1);
+});
+
+test("malformed plans are rejected", () => {
+  assert.throws(() => validatePlan([]), /1 to 20/);
+  assert.throws(() => validatePlan(Array(21).fill("x")), /1 to 20/);
+  assert.throws(() => validatePlan([{ text: "x", status: "approved" }]), /unknown step status/);
+  assert.throws(() => validatePlan([{ text: "x".repeat(301) }]), /1 to 300/);
+  assert.deepEqual(validatePlan([" tidy "]), [{ text: "tidy", status: "pending" }]);
 });

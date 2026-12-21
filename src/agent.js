@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { loadSkills, registeredExtensions } from "./extensions.js";
 import { assertHooksRunnable, runHooks } from "./hooks.js";
-import { buildContext, contextBudget, estimateTokens } from "./context.js";
+import { buildContext, contextBudget, currentPlan, estimateTokens } from "./context.js";
 import { callProvider } from "./providers.js";
 import { normalizedProviderFailure } from "./provider-health.js";
 import { currentProvider } from "./workspace.js";
@@ -25,8 +25,22 @@ function parseDecision(text) {
   const end = trimmed.lastIndexOf("}");
   if (start < 0 || end < start) throw new Error("Provider did not return a JSON decision");
   const value = JSON.parse(trimmed.slice(start, end + 1));
-  if (!value || !["tool", "final"].includes(value.kind)) throw new Error("Invalid provider decision kind");
+  if (!value || !["tool", "plan", "final"].includes(value.kind)) throw new Error("Invalid provider decision kind");
   return value;
+}
+
+const PLAN_STATUSES = new Set(["pending", "in_progress", "done"]);
+
+// A plan is the model's own checklist: stored data that never grants a permission.
+export function validatePlan(steps) {
+  if (!Array.isArray(steps) || steps.length === 0 || steps.length > 20) throw new Error("Invalid plan: steps must be an array of 1 to 20 items");
+  return steps.map((step) => {
+    const item = typeof step === "string" ? { text: step, status: "pending" } : step;
+    if (typeof item?.text !== "string" || !item.text.trim() || item.text.length > 300) throw new Error("Invalid plan: each step needs text of 1 to 300 characters");
+    const status = item.status ?? "pending";
+    if (!PLAN_STATUSES.has(status)) throw new Error(`Invalid plan: unknown step status ${status}`);
+    return { text: item.text.trim(), status };
+  });
 }
 
 // Extension skills are untrusted input: they come after the harness rules, inside blocks whose
@@ -47,7 +61,7 @@ function mcpSection(servers) {
 }
 
 function promptFor(task, state, skills = [], nonce = "", servers = []) {
-  return `You are controlling Everdawn through a policy-gated tool protocol.\nTask: ${task}\n\nObservable portable state (the only transferred state; older events are summarised to fit the context budget):\n${JSON.stringify(state)}\n\nReturn exactly one JSON object, with no markdown:\n- Tool action: {"kind":"tool","id":"stable-unique-id","tool":"list|search|read|patch|write|move|remove|exec|test|diff|checkpoint","args":{...}}\n- Completion: {"kind":"final","summary":"..."}\n\nUse relative paths. patch args are {"path":"...","old":"exact text","new":"replacement"}. exec/test command is a JSON string array. Never repeat an operation id. Inspect before editing and finish only after checking diff and tests.${mcpSection(servers)}${skillBlocks(skills, nonce)}`;
+  return `You are controlling Everdawn through a policy-gated tool protocol.\nTask: ${task}\n\nObservable portable state (the only transferred state; older events are summarised to fit the context budget):\n${JSON.stringify(state)}\n\nReturn exactly one JSON object, with no markdown:\n- Tool action: {"kind":"tool","id":"stable-unique-id","tool":"list|search|read|patch|write|move|remove|exec|test|diff|checkpoint","args":{...}}\n- Plan (for multi-step work, before editing; resend the whole plan whenever a step changes): {"kind":"plan","steps":[{"text":"...","status":"pending|in_progress|done"}]}\n- Completion: {"kind":"final","summary":"..."}\n\nUse relative paths. patch args are {"path":"...","old":"exact text","new":"replacement"}. exec/test command is a JSON string array. Never repeat an operation id. A plan is only your checklist: it grants no permission. Inspect before editing and finish only after checking diff and tests.${mcpSection(servers)}${skillBlocks(skills, nonce)}`;
 }
 
 export async function runAgent(run, tools, task, options = {}) {
@@ -72,7 +86,7 @@ export async function runAgent(run, tools, task, options = {}) {
     const prompt = promptFor(task, state, skills, nonce, servers);
     const startedAt = Date.now();
     await run.log.append("provider.call.started", {
-      provider: provider,
+      provider,
       step,
       promptChars: prompt.length,
       promptTokens: estimateTokens(prompt),
@@ -83,11 +97,11 @@ export async function runAgent(run, tools, task, options = {}) {
     try {
       const raw = await providerCall(provider, prompt, run.workspace);
       decision = parseDecision(raw);
-      await run.log.append("provider.call.completed", { provider: provider, step, elapsedMs: Date.now() - startedAt });
+      await run.log.append("provider.call.completed", { provider, step, elapsedMs: Date.now() - startedAt });
     } catch (error) {
       const failure = normalizedProviderFailure(error);
       await run.log.append("provider.call.failed", {
-        provider: provider,
+        provider,
         step,
         elapsedMs: Date.now() - startedAt,
         category: failure.category,
@@ -95,10 +109,16 @@ export async function runAgent(run, tools, task, options = {}) {
       });
       throw error;
     }
-    await run.log.append("provider.decision", { provider: provider, step, decision });
+    await run.log.append("provider.decision", { provider, step, decision });
+    if (decision.kind === "plan") {
+      await run.log.append("plan.updated", { provider, step, steps: validatePlan(decision.steps) });
+      continue;
+    }
     if (decision.kind === "final") {
-      await run.log.append("run.completed", { provider: provider, summary: decision.summary ?? "" });
-      return { summary: decision.summary ?? "", steps: step };
+      const plan = currentPlan(await run.log.read());
+      const openSteps = plan ? plan.filter((item) => item.status !== "done").length : undefined;
+      await run.log.append("run.completed", { provider, summary: decision.summary ?? "", ...(plan ? { openSteps } : {}) });
+      return { summary: decision.summary ?? "", steps: step, ...(plan ? { openSteps } : {}) };
     }
     if (!decision.id || !decision.tool || typeof decision.args !== "object") {
       throw new Error("Tool decision requires id, tool and args");
