@@ -41,10 +41,13 @@ Every run works on its own git clone under `.everdawn/runs/<id>/`; your reposito
 | `status`, `history`, `switch`, `rollback`, `runs` | Inspect and control runs |
 | `health <provider>` | Live provider check |
 | `extension digest <dir>`, `extension add <id> <dir>` | Pin and register an extension |
+| `memory list`, `memory add <text> [--global]`, `memory rm <note-id> [--global]` | See and manage memory (current repo, or `--repo path`) |
 
 Providers: `codex` and `claude` use their official SDKs; `cloud` uses an OpenAI-compatible Responses API (`EVERDAWN_CLOUD_API_KEY` or `OPENAI_API_KEY`, `EVERDAWN_CLOUD_MODEL`, optional `EVERDAWN_CLOUD_BASE_URL`); `local` uses an OpenAI-compatible Chat Completions endpoint (`EVERDAWN_LOCAL_BASE_URL`, `EVERDAWN_LOCAL_MODEL`).
 
 Context budget: each prompt is fitted to a per-provider token budget (32k for `codex`, `claude` and `cloud`; 8k for `local`); set `EVERDAWN_<PROVIDER>_CONTEXT_TOKENS` to change it. The latest tool result and the diff are kept, and older events are summarised to one line each.
+
+Memory: notes persist across runs in two scopes, global (yours, for preferences) and per repository (keyed by its root commit, so every clone shares them). The agent can only save repository notes, through the `remember` tool (edit profiles and up, at most 500 characters, refused if it looks like a secret, 50 notes per scope). Notes reach the model fenced with the run's nonce: owner notes first, agent notes marked untrusted, and none of them can change policy.
 
 ## Security model
 

@@ -1,5 +1,5 @@
 const readTools = ["list", "search", "read", "diff", "history", "checkpoint"];
-const editTools = [...readTools, "patch", "write", "move", "remove"];
+const editTools = [...readTools, "patch", "write", "move", "remove", "remember"];
 
 export const PROFILES = Object.freeze({
   "read-only": new Set(readTools),

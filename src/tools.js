@@ -5,10 +5,11 @@ import { authorizeExtensions, findMcpServer, registeredExtensions } from "./exte
 import { runHooks } from "./hooks.js";
 import { callMcp } from "./mcp.js";
 import { authorize } from "./policy.js";
-import { checkpoint, execute, git } from "./workspace.js";
+import { addNote } from "./memory.js";
+import { checkpoint, currentProvider, execute, git } from "./workspace.js";
 
 const sandboxScript = fileURLToPath(new URL("./sandbox.sh", import.meta.url));
-const mutating = new Set(["patch", "write", "move", "remove", "exec", "test", "checkpoint", "mcp"]);
+const mutating = new Set(["patch", "write", "move", "remove", "exec", "test", "checkpoint", "mcp", "remember"]);
 const ignored = new Set([".git", "node_modules"]);
 
 async function safePath(root, relative, allowMissing = false) {
@@ -185,6 +186,14 @@ export class ToolRunner {
 
   async checkpoint(args) {
     return { checkpoint: await checkpoint(this.run, args.reason ?? "tool") };
+  }
+
+  // Agent-written notes go only to this repository's scope; global notes are the owner's alone.
+  async remember(args) {
+    if (!this.run.repoKey) throw new Error("This run predates memory; create a new run to use remember");
+    const home = path.dirname(path.dirname(this.run.directory));
+    const note = await addNote(home, this.run.repoKey, args.text, "agent", { run: this.run.id, provider: await currentProvider(this.run) });
+    return { remembered: note.id, scope: "repository" };
   }
 
   async history(args) {
