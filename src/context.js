@@ -1,0 +1,100 @@
+import { git, observableState } from "./workspace.js";
+
+// A rough 4-chars-per-token estimate: providers tokenize differently, but the trend is what matters.
+export const estimateTokens = (text) => Math.ceil(text.length / 4);
+
+// Local models usually have small windows; hosted agents take far more. Owner overrides per provider:
+// EVERDAWN_<PROVIDER>_CONTEXT_TOKENS, e.g. EVERDAWN_LOCAL_CONTEXT_TOKENS=4096.
+const DEFAULT_BUDGET = { codex: 32_000, claude: 32_000, cloud: 32_000, local: 8_000 };
+const MIN_STATE_CHARS = 2_000;
+
+export function contextBudget(provider, env = process.env) {
+  const override = Number(env[`EVERDAWN_${provider.toUpperCase()}_CONTEXT_TOKENS`]);
+  return Number.isInteger(override) && override > 0 ? override : DEFAULT_BUDGET[provider] ?? 8_000;
+}
+
+const bookkeeping = new Set(["provider.call.started", "provider.call.completed"]);
+const relevant = (event) => !bookkeeping.has(event.type) && !(event.type === "policy.decision" && event.data.allowed);
+
+// Clips so the string's JSON encoding (quotes, escaped newlines) fits in `max` characters.
+function clip(text, max) {
+  let result = text;
+  while (JSON.stringify(result).length > max && result.length > 0) {
+    const keep = Math.floor(result.length * max / JSON.stringify(result).length) - 16;
+    result = keep > 0 ? `${text.slice(0, keep)}…[truncated]` : "";
+  }
+  return result;
+}
+
+// One line per older event: names, ids, paths, codes and sizes survive; bodies (file text, output) do not.
+function brief(value) {
+  if (typeof value === "string") return value.length <= 60 ? value : `<${value.length} chars>`;
+  if (Array.isArray(value)) return `[${value.length} items]`;
+  if (value && typeof value === "object") return `{${Object.entries(value).map(([key, item]) => `${key}:${brief(item)}`).join(",")}}`;
+  return JSON.stringify(value);
+}
+
+export function compactEvent({ seq, type, data }) {
+  return clip(`#${seq} ${type} ${brief(data)}`, 240);
+}
+
+const full = ({ seq, type, data }) => ({ seq, type, data });
+const size = (value) => JSON.stringify(value).length;
+
+// Kept as an object when it fits (no double JSON escaping), otherwise a clipped string.
+function fitted(event, max) {
+  const value = full(event);
+  return size(value) <= max ? value : clip(JSON.stringify(value), max);
+}
+
+// Builds the state shown to the model so that the whole prompt fits the provider's budget.
+// Pure function of (log, workspace, budget): the same run state always gives the same context,
+// so a switched-in provider sees exactly what the previous one would have.
+export async function buildContext(run, availableChars) {
+  const [state, events] = await Promise.all([observableState(run), run.log.read()]);
+  let room = Math.max(MIN_STATE_CHARS, availableChars);
+  const context = {
+    run: state.run,
+    profile: state.profile,
+    provider: state.provider,
+    baseHead: state.baseHead,
+    head: state.head,
+    status: clip(state.status, 4_000),
+  };
+  room -= size(context);
+
+  const history = events.filter(relevant);
+  const lastOutcome = history.findLast((event) => event.type === "tool.result" || event.type === "tool.error");
+  if (lastOutcome) {
+    context.lastToolOutcome = fitted(lastOutcome, Math.floor(room * 0.4));
+    room -= size(context.lastToolOutcome) + 20;
+  }
+
+  const diffShare = Math.floor(room * 0.5);
+  if (size(state.diff) > diffShare) {
+    context.diffStat = clip(await git(run.workspace, ["diff", "--stat", "HEAD"]), Math.min(2_000, Math.floor(diffShare / 4)));
+    context.diff = clip(state.diff, diffShare - size(context.diffStat));
+    context.diffTruncated = true;
+    room -= size(context.diffStat) + size(true) + 40;
+  } else {
+    context.diff = state.diff;
+  }
+  room -= size(context.diff) + 40;
+
+  // Newest first: events in full while half the remaining room lasts, then one-line summaries.
+  const fullShare = Math.floor(room / 2);
+  const lines = [];
+  let used = 0;
+  let omitted = 0;
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const event = history[index];
+    if (event === lastOutcome) continue;
+    const item = used + size(full(event)) <= fullShare ? full(event) : compactEvent(event);
+    if (used + size(item) + 1 > room) { omitted = history.slice(0, index + 1).filter((other) => other !== lastOutcome).length; break; }
+    lines.push(item);
+    used += size(item) + 1;
+  }
+  context.events = lines.reverse();
+  if (omitted) context.omittedEvents = omitted;
+  return context;
+}

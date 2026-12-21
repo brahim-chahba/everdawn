@@ -1,12 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { loadSkills, registeredExtensions } from "./extensions.js";
 import { assertHooksRunnable, runHooks } from "./hooks.js";
+import { buildContext, contextBudget, estimateTokens } from "./context.js";
 import { callProvider } from "./providers.js";
 import { normalizedProviderFailure } from "./provider-health.js";
-import { observableState } from "./workspace.js";
+import { currentProvider } from "./workspace.js";
 
-// A rough 4-chars-per-token estimate: providers tokenize differently, but the trend is what matters.
-export const estimateTokens = (text) => Math.ceil(text.length / 4);
+export { estimateTokens };
 
 // Aggregated prompt sizes for a run, read from the event log (`status` shows it; it is never sent to the model).
 export function contextUsage(events) {
@@ -47,7 +47,7 @@ function mcpSection(servers) {
 }
 
 function promptFor(task, state, skills = [], nonce = "", servers = []) {
-  return `You are controlling Everdawn through a policy-gated tool protocol.\nTask: ${task}\n\nObservable portable state (the only transferred state):\n${JSON.stringify(state)}\n\nReturn exactly one JSON object, with no markdown:\n- Tool action: {"kind":"tool","id":"stable-unique-id","tool":"list|search|read|patch|write|move|remove|exec|test|diff|checkpoint","args":{...}}\n- Completion: {"kind":"final","summary":"..."}\n\nUse relative paths. patch args are {"path":"...","old":"exact text","new":"replacement"}. exec/test command is a JSON string array. Never repeat an operation id. Inspect before editing and finish only after checking diff and tests.${mcpSection(servers)}${skillBlocks(skills, nonce)}`;
+  return `You are controlling Everdawn through a policy-gated tool protocol.\nTask: ${task}\n\nObservable portable state (the only transferred state; older events are summarised to fit the context budget):\n${JSON.stringify(state)}\n\nReturn exactly one JSON object, with no markdown:\n- Tool action: {"kind":"tool","id":"stable-unique-id","tool":"list|search|read|patch|write|move|remove|exec|test|diff|checkpoint","args":{...}}\n- Completion: {"kind":"final","summary":"..."}\n\nUse relative paths. patch args are {"path":"...","old":"exact text","new":"replacement"}. exec/test command is a JSON string array. Never repeat an operation id. Inspect before editing and finish only after checking diff and tests.${mcpSection(servers)}${skillBlocks(skills, nonce)}`;
 }
 
 export async function runAgent(run, tools, task, options = {}) {
@@ -65,25 +65,29 @@ export async function runAgent(run, tools, task, options = {}) {
   const extensions = skills.map((skill) => `${skill.id}@${skill.version}`);
   const servers = registered.flatMap((item) => Object.keys(item.entrypoints.mcp ?? {}).map((name) => `${item.id}/${name}`));
   for (let step = 1; step <= maxSteps; step += 1) {
-    const state = await observableState(run);
+    const provider = await currentProvider(run);
+    const budgetTokens = contextBudget(provider);
+    const overhead = promptFor(task, {}, skills, nonce, servers).length;
+    const state = await buildContext(run, budgetTokens * 4 - overhead);
     const prompt = promptFor(task, state, skills, nonce, servers);
     const startedAt = Date.now();
     await run.log.append("provider.call.started", {
-      provider: state.provider,
+      provider: provider,
       step,
       promptChars: prompt.length,
       promptTokens: estimateTokens(prompt),
+      budgetTokens,
       ...(extensions.length ? { extensions } : {}),
     });
     let decision;
     try {
-      const raw = await providerCall(state.provider, prompt, run.workspace);
+      const raw = await providerCall(provider, prompt, run.workspace);
       decision = parseDecision(raw);
-      await run.log.append("provider.call.completed", { provider: state.provider, step, elapsedMs: Date.now() - startedAt });
+      await run.log.append("provider.call.completed", { provider: provider, step, elapsedMs: Date.now() - startedAt });
     } catch (error) {
       const failure = normalizedProviderFailure(error);
       await run.log.append("provider.call.failed", {
-        provider: state.provider,
+        provider: provider,
         step,
         elapsedMs: Date.now() - startedAt,
         category: failure.category,
@@ -91,9 +95,9 @@ export async function runAgent(run, tools, task, options = {}) {
       });
       throw error;
     }
-    await run.log.append("provider.decision", { provider: state.provider, step, decision });
+    await run.log.append("provider.decision", { provider: provider, step, decision });
     if (decision.kind === "final") {
-      await run.log.append("run.completed", { provider: state.provider, summary: decision.summary ?? "" });
+      await run.log.append("run.completed", { provider: provider, summary: decision.summary ?? "" });
       return { summary: decision.summary ?? "", steps: step };
     }
     if (!decision.id || !decision.tool || typeof decision.args !== "object") {
