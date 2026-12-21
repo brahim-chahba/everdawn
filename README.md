@@ -26,7 +26,7 @@ npm test         # full suite; on machines without user namespaces: EVERDAWN_SKI
 ```bash
 node src/cli.js create path/to/repo --profile test --provider claude   # prints a run id
 node src/cli.js run <run-id> "add input validation to the signup form"
-node src/cli.js status <run-id>           # files changed, diff, recent events
+node src/cli.js status <run-id>           # files changed, diff, recent events, prompt sizes
 node src/cli.js switch <run-id> codex     # continue with another provider
 node src/cli.js rollback <run-id>         # back to the baseline checkpoint
 ```

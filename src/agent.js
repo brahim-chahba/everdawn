@@ -5,6 +5,20 @@ import { callProvider } from "./providers.js";
 import { normalizedProviderFailure } from "./provider-health.js";
 import { observableState } from "./workspace.js";
 
+// A rough 4-chars-per-token estimate: providers tokenize differently, but the trend is what matters.
+export const estimateTokens = (text) => Math.ceil(text.length / 4);
+
+// Aggregated prompt sizes for a run, read from the event log (`status` shows it; it is never sent to the model).
+export function contextUsage(events) {
+  const sizes = events.filter((event) => event.type === "provider.call.started" && Number.isInteger(event.data.promptTokens)).map((event) => event.data.promptTokens);
+  return {
+    calls: sizes.length,
+    promptTokensTotal: sizes.reduce((sum, size) => sum + size, 0),
+    promptTokensLast: sizes.at(-1) ?? 0,
+    promptTokensMax: Math.max(0, ...sizes),
+  };
+}
+
 function parseDecision(text) {
   const trimmed = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
   const start = trimmed.indexOf("{");
@@ -52,11 +66,18 @@ export async function runAgent(run, tools, task, options = {}) {
   const servers = registered.flatMap((item) => Object.keys(item.entrypoints.mcp ?? {}).map((name) => `${item.id}/${name}`));
   for (let step = 1; step <= maxSteps; step += 1) {
     const state = await observableState(run);
+    const prompt = promptFor(task, state, skills, nonce, servers);
     const startedAt = Date.now();
-    await run.log.append("provider.call.started", { provider: state.provider, step, ...(extensions.length ? { extensions } : {}) });
+    await run.log.append("provider.call.started", {
+      provider: state.provider,
+      step,
+      promptChars: prompt.length,
+      promptTokens: estimateTokens(prompt),
+      ...(extensions.length ? { extensions } : {}),
+    });
     let decision;
     try {
-      const raw = await providerCall(state.provider, promptFor(task, state, skills, nonce, servers), run.workspace);
+      const raw = await providerCall(state.provider, prompt, run.workspace);
       decision = parseDecision(raw);
       await run.log.append("provider.call.completed", { provider: state.provider, step, elapsedMs: Date.now() - startedAt });
     } catch (error) {
