@@ -149,6 +149,7 @@ sandboxTest("end to end: one agent run through the CLI with every extension mech
 
     const status = (await cliRun(["status", id], env)).json();
     assert.match(status.status, /stamp\.txt/);
+    assert.ok(status.context.calls >= 1 && status.context.promptTokensLast > 0, "status reports context usage");
     const switched = await cliRun(["switch", id, "claude"], env);
     assert.equal(switched.json().changed, true);
     const rolledBack = await cliRun(["rollback", id], env);

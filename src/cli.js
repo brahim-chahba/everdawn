@@ -2,7 +2,7 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { loadEnvFile } from "node:process";
-import { runAgent } from "./agent.js";
+import { contextUsage, runAgent } from "./agent.js";
 import { extensionDigest, registerExtension } from "./extensions.js";
 import { checkProviderHealth } from "./provider-health.js";
 import { ToolRunner } from "./tools.js";
@@ -80,7 +80,7 @@ async function main(argv) {
   if (command === "switch") output(await switchProvider(run, values[1]));
   else if (command === "tool") output(await tools.invoke(values[1], JSON.parse(values[2] ?? "{}"), { operationId: option(args, "--operation-id") }));
   else if (command === "run") output(await runAgent(run, tools, values.slice(1).join(" "), { maxSteps: Number(option(args, "--max-steps", 20)) }));
-  else if (command === "status") output(await observableState(run));
+  else if (command === "status") output({ ...await observableState(run), context: contextUsage(await run.log.read()) });
   else if (command === "history") output(await tools.invoke("history", { limit: Number(option(args, "--limit", 50)) }));
   else if (command === "rollback") output({ checkpoint: await rollback(run, values[1]) });
   else throw new Error(`Unknown command: ${command}`);

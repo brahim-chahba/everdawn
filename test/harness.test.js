@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { runAgent } from "../src/agent.js";
+import { contextUsage, estimateTokens, runAgent } from "../src/agent.js";
 import { EventLog } from "../src/event-log.js";
 import { authorize } from "../src/policy.js";
 import { ToolRunner } from "../src/tools.js";
@@ -147,6 +147,28 @@ test("a run records provider latency and resumes after a provider interruption",
   assert.equal(failures.length, 1);
   assert.equal(failures[0].data.category, "provider");
   assert.ok(events.filter((event) => event.type === "provider.call.completed").every((event) => Number.isInteger(event.data.elapsedMs)));
+});
+
+test("every provider call records its prompt size and status aggregates it", async () => {
+  const { run } = await fixture();
+  const prompts = [];
+  await runAgent(run, new ToolRunner(run), "rename greeting", {
+    providerCall: async (_provider, prompt) => {
+      prompts.push(prompt);
+      return prompts.length === 1
+        ? JSON.stringify({ kind: "tool", id: "size-edit", tool: "patch", args: { path: "hello.txt", old: "hello", new: "Everdawn" } })
+        : JSON.stringify({ kind: "final", summary: "done" });
+    },
+  });
+  const events = await run.log.read();
+  const started = events.filter((event) => event.type === "provider.call.started");
+  assert.deepEqual(started.map((event) => event.data.promptChars), prompts.map((prompt) => prompt.length));
+  assert.deepEqual(started.map((event) => event.data.promptTokens), prompts.map(estimateTokens));
+  const usage = contextUsage(events);
+  assert.equal(usage.calls, 2);
+  assert.equal(usage.promptTokensLast, estimateTokens(prompts[1]));
+  assert.equal(usage.promptTokensTotal, estimateTokens(prompts[0]) + estimateTokens(prompts[1]));
+  assert.equal(usage.promptTokensMax, Math.max(...prompts.map(estimateTokens)));
 });
 
 test("invalid provider responses are logged with a normalized category", async () => {
