@@ -5,8 +5,9 @@ import { assertHooksRunnable, runHooks } from "./hooks.js";
 import { buildContext, contextBudget, currentPlan, estimateTokens } from "./context.js";
 import { loadMemory, memorySection } from "./memory.js";
 import { callProvider } from "./providers.js";
+import { loadRouting, phaseOf, routeForFailure, routeForPhase } from "./routing.js";
 import { normalizedProviderFailure } from "./provider-health.js";
-import { currentProvider } from "./workspace.js";
+import { currentProvider, switchProvider } from "./workspace.js";
 
 export { estimateTokens };
 
@@ -80,11 +81,23 @@ export async function runAgent(run, tools, task, options = {}) {
   const nonce = randomBytes(16).toString("hex");
   const extensions = skills.map((skill) => `${skill.id}@${skill.version}`);
   const servers = registered.flatMap((item) => Object.keys(item.entrypoints.mcp ?? {}).map((name) => `${item.id}/${name}`));
+  const home = path.dirname(path.dirname(run.directory));
+  const routing = await loadRouting(home);
+  const unavailable = new Set(); // providers that failed during this run are not routed to again
+  const route = async (decision, data) => {
+    await run.log.append("routing.decision", { ...data, from: await currentProvider(run), to: decision.to, rule: decision.rule });
+    await switchProvider(run, decision.to);
+  };
   for (let step = 1; step <= maxSteps; step += 1) {
+    if (routing) {
+      const phase = phaseOf(currentPlan(await run.log.read()));
+      const decision = routeForPhase(routing, phase, await currentProvider(run), unavailable);
+      if (decision) await route(decision, { step, phase });
+    }
     const provider = await currentProvider(run);
     const budgetTokens = contextBudget(provider);
     // Memory may use at most a quarter of the budget; it is re-read each step, so a note saved now is seen next.
-    const memory = memorySection(await loadMemory(path.dirname(path.dirname(run.directory)), run.repoKey), nonce, budgetTokens);
+    const memory = memorySection(await loadMemory(home, run.repoKey), nonce, budgetTokens);
     const overhead = promptFor(task, {}, skills, nonce, servers, memory).length;
     const state = await buildContext(run, budgetTokens * 4 - overhead);
     const prompt = promptFor(task, state, skills, nonce, servers, memory);
@@ -111,7 +124,12 @@ export async function runAgent(run, tools, task, options = {}) {
         category: failure.category,
         error: failure.message,
       });
-      throw error;
+      const fallback = routeForFailure(routing, failure.category, provider, unavailable);
+      if (!fallback) throw error;
+      unavailable.add(provider);
+      await route(fallback, { step, category: failure.category });
+      step -= 1; // retry the same step on the fallback provider
+      continue;
     }
     await run.log.append("provider.decision", { provider, step, decision });
     if (decision.kind === "plan") {

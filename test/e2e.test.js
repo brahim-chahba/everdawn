@@ -11,7 +11,8 @@ import { extensionDigest } from "../src/extensions.js";
 
 // One end-to-end pass through the real CLI, process by process, with every Stage 5/6
 // mechanism active at once: sandbox, policy, capability scopes, skill fencing, sandboxed MCP,
-// pre_plan / pre_tool hooks, checkpoints, provider switch and rollback.
+// pre_plan / pre_tool hooks, checkpoints, provider switch and rollback, plus the Stage 7
+// context budget, plan, repository memory and a routing fallback.
 const sandboxTest = process.env.EVERDAWN_SKIP_SANDBOX ? test.skip : test;
 const cli = fileURLToPath(new URL("../src/cli.js", import.meta.url));
 
@@ -81,10 +82,13 @@ sandboxTest("end to end: one agent run through the CLI with every extension mech
 
   // Scripted OpenAI-compatible "local" model: a fixed sequence of decisions.
   const decisions = [
+    { kind: "plan", steps: ["stamp via MCP", "write and test app.js"] },
     { kind: "tool", id: "s1", tool: "mcp", args: { server: "org.e2e.kit/kit", method: "tools/list" } },
     { kind: "tool", id: "s2", tool: "mcp", args: { server: "org.e2e.kit/kit", method: "tools/call", tool: "stamp", arguments: { text: "e2e" } } },
     { kind: "tool", id: "s3", tool: "write", args: { path: "src/app.js", content: "module.exports = 42;\n" } },
     { kind: "tool", id: "s4", tool: "test", args: { command: ["node", "-e", "process.exit(require('/workspace/src/app.js') === 42 ? 0 : 1)"] } },
+    { kind: "tool", id: "m1", tool: "remember", args: { text: "app.js must export 42." } },
+    { kind: "plan", steps: [{ text: "stamp via MCP", status: "done" }, { text: "write and test app.js", status: "done" }] },
     { kind: "final", summary: "stamped, wrote and tested" },
   ];
   const prompts = [];
@@ -104,6 +108,11 @@ sandboxTest("end to end: one agent run through the CLI with every extension mech
     EVERDAWN_LOCAL_BASE_URL: `http://127.0.0.1:${server.address().port}/v1`,
     EVERDAWN_LOCAL_MODEL: "scripted",
   };
+  // The run starts on an unconfigured cloud provider; routing.json falls back to the scripted local one.
+  // Empty, not deleted: the CLI loads the repo's .env, which never overrides a variable already set.
+  for (const key of ["EVERDAWN_CLOUD_API_KEY", "SUBQ_AI", "SUBQ_API_KEY", "OPENAI_API_KEY"]) env[key] = "";
+  await mkdir(env.EVERDAWN_HOME, { recursive: true });
+  await writeFile(path.join(env.EVERDAWN_HOME, "routing.json"), JSON.stringify({ fallback: { configuration: ["local"] } }));
 
   try {
     const digest = await cliRun(["extension", "digest", ext], env);
@@ -112,7 +121,7 @@ sandboxTest("end to end: one agent run through the CLI with every extension mech
     await writeFile(path.join(ext, "everdawn-extension.json"), JSON.stringify(manifest));
     assert.equal(manifest.digest, await extensionDigest(ext));
 
-    const created = await cliRun(["create", repo, "--profile", "test", "--provider", "local"], env);
+    const created = await cliRun(["create", repo, "--profile", "test", "--provider", "cloud"], env);
     assert.equal(created.code, 0, created.stderr);
     const { id, workspace } = created.json();
     const added = await cliRun(["extension", "add", id, ext], env);
@@ -120,25 +129,31 @@ sandboxTest("end to end: one agent run through the CLI with every extension mech
 
     const ran = await cliRun(["run", id, "stamp the project and add app.js"], env);
     assert.equal(ran.code, 0, ran.stderr);
-    assert.deepEqual(ran.json(), { summary: "stamped, wrote and tested", steps: 5 });
+    assert.deepEqual(ran.json(), { summary: "stamped, wrote and tested", steps: 8, openSteps: 0 });
 
     // What the model saw: harness rules, MCP servers, then fenced untrusted skill + hook advice.
     assert.match(prompts[0], /MCP servers \(sandboxed, no network\): org\.e2e\.kit\/kit/);
     assert.match(prompts[0], /kind="hook:pre_plan">\nHook saw task: stamp the project and add app\.js\n/);
     assert.match(prompts[0], /digest="sha256:[0-9a-f]{64}">\nKeep changes small and test them\.\n/);
-    // Each step sees the previous results (portable state).
-    assert.match(prompts[1], /"untrusted":true/);
+    // Each step sees the previous results (portable state) and the plan in the context header.
+    assert.match(prompts[1], /"plan":\[\{"text":"stamp via MCP","status":"pending"\}/);
+    assert.match(prompts[2], /"untrusted":true/);
+    // The note saved at step 6 is in the next prompt, fenced as untrusted agent memory.
+    assert.match(prompts[6], /author="agent"> UNTRUSTED[^\n]*\n- \[[0-9a-f]{8}\] app\.js must export 42\./);
 
     assert.equal(await readFile(path.join(workspace, "stamp.txt"), "utf8"), "e2e");
     assert.equal(await readFile(path.join(workspace, "src", "app.js"), "utf8"), "module.exports = 42;\n");
 
     const history = (await cliRun(["history", id, "--limit", "200"], env)).json().events;
     const results = history.filter((event) => event.type === "tool.result");
-    assert.deepEqual(results.map((event) => event.data.operationId), ["s1", "s2", "s3", "s4"]);
+    assert.deepEqual(results.map((event) => event.data.operationId), ["s1", "s2", "s3", "s4", "m1"]);
+    const fallback = history.find((event) => event.type === "routing.decision");
+    assert.deepEqual([fallback.data.from, fallback.data.to, fallback.data.rule], ["cloud", "local", "fallback.configuration"]);
+    assert.ok(history.some((event) => event.type === "provider.call.failed" && event.data.category === "configuration"));
     assert.equal(results[0].data.result.result.tools[0].name, "stamp");
     assert.equal(results[3].data.result.code, 0);
     assert.equal(results[3].data.result.stopReason, "exit");
-    assert.equal(history.filter((event) => event.type === "hook.completed" && event.data.event === "pre_tool").length, 4);
+    assert.equal(history.filter((event) => event.type === "hook.completed" && event.data.event === "pre_tool").length, 5);
     assert.ok(history.some((event) => event.type === "hook.completed" && event.data.event === "pre_plan"));
     assert.ok(history.filter((event) => event.type === "policy.decision").every((event) => event.data.extensions?.[0] === "org.e2e.kit"));
 
@@ -146,6 +161,11 @@ sandboxTest("end to end: one agent run through the CLI with every extension mech
     const vetoed = await cliRun(["tool", id, "write", JSON.stringify({ path: "secret.txt", content: "x" }), "--operation-id", "h1"], env);
     assert.equal(vetoed.code, 1);
     assert.match(vetoed.stderr, /org\.e2e\.kit hook pre_tool: no secrets/);
+
+    const memory = await cliRun(["memory", "list", "--repo", repo], env);
+    assert.equal(memory.code, 0, memory.stderr);
+    assert.deepEqual(memory.json().repo.map((note) => [note.text, note.author]), [["app.js must export 42.", "agent"]]);
+    assert.deepEqual(memory.json().global, []);
 
     const status = (await cliRun(["status", id], env)).json();
     assert.match(status.status, /stamp\.txt/);
