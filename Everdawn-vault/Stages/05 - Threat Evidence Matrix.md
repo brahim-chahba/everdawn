@@ -35,6 +35,9 @@ Each row maps a threat to its enforcement boundary and the executable check that
 | 19 | Cross-repository memory: a sandboxed command rewrites workspace history to read or poison another repo's memory | memory key is the source repo's root commit, fixed in `run.json` at creation; never derived from the workspace | `test/memory.test.js` *…the scope is fixed at run creation* | `run.json` lives outside the sandbox | **Covered 2026-12-21** |
 | 20 | Secrets persisted into memory | pattern refusal (private keys, AWS, GitHub, OpenAI-style, Slack, Google keys, `password=`-style), 500-char cap, files mode 0600 | `test/memory.test.js` *notes are validated…* | patterns are not exhaustive | Mitigated |
 | 21 | Agent changes its own provider routing | rules live in `<EVERDAWN_HOME>/routing.json`, outside every workspace and sandbox; validated at run start; every choice logged with its rule | `test/routing.test.js` | host user trusted | Covered |
+| 22 | Agent uses error feedback to probe the policy | two denials per run stop it; integrity and sandbox errors are never fed back | `test/self-correction.test.js` *one denial is reported…*, *a broken sandbox ends the run…* | — | Covered (Stage 8) |
+| 23 | Reviewer is steered by repository text, or alters the work | tests decide first; reviewer works on a disposable copy with four read tools and no memory; an error is never acceptance | *a reviewer that breaks or tries to write never counts as acceptance* | a fooled reviewer can still accept bad work that passes the tests | Mitigated (Stage 8) |
+| 24 | Agent games the evaluation (early exit 0, planted link at the script path) | hidden script prints a random nonce after its last assertion; path removed and recreated exclusively | *eval scores results by hidden acceptance…*, *…never writes through a planted link* | solution code runs in the same process, so a hostile one could read the nonce | Mitigated (Stage 8) |
 
 ## Status
 

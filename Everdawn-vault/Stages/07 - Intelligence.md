@@ -71,7 +71,8 @@ Each prompt fits a per-provider budget. The agent keeps a plan that survives a p
 - Fixed: the latest tool result was embedded as a JSON string inside JSON → double escaping inflated tokens and hid fields from the model → it is now an object when it fits.
 - Fixed: clipping measured raw string length → newlines and quotes roughly double under JSON encoding, so prompts could overshoot → clipping now measures the encoded size.
 - Fixed (test only): the e2e deleted the cloud keys from the child environment, but the CLI loads the repository's `.env` → **one test run made real cloud calls** → the keys are now set to empty strings, which `.env` loading never overrides.
-- Open: a failed or denied tool call still throws and ends the run (unchanged since Stage 3) → the agent cannot correct itself. This is the first Stage 8 item.
+- Open: a failed or denied tool call still throws and ends the run (unchanged since Stage 3) → the agent cannot correct itself. Fixed in [[08 - Self-correction]].
+- Found in Stage 8: the Codex output schema did not allow `plan`, `remember` or `mcp`, so planning and memory could not work on Codex. The scripted tests bypassed the adapter. Fixed in [[08 - Self-correction]].
 
 ## Limits
 

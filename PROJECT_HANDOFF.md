@@ -1,7 +1,7 @@
 ## Active pre-alignment
 
-- **Agent/status:** Claude Code — HANDED OFF (2026-12-21). Next agent may take the baton by rewriting this entry.
-- **Result:** Stage 7 Intelligence complete in five stacked branches: `feat/context-accounting` → `feat/context-budget` → `feat/planning` → `feat/memory` → `feat/routing` (docs on the last). Context budget per provider, `plan` decision, global + per-repo memory with `remember` tool and `memory` CLI, `routing.json` phase routing and failure fallback. See `Everdawn-vault/Stages/07 - Intelligence.md`.
-- **Verified:** `npm test` = **67/67, 0 skipped** with the real sandbox (Claude container on the Ubuntu ext4 mount); CI mode 54 pass / 13 skip; measured −77% prompt tokens on a 7-step synthetic run.
-- **Scope:** merge in order, each with "Create a merge commit". Tests that touch the CLI must blank provider keys (not delete them): the CLI loads the repo `.env`.
-- **Checkpoint:** close Stage 4 (Ollama in Ubuntu, live); one live before/after run on a real provider (owner OK, spends credits); then agree Stage 8 (tool errors as observations, independent verifier, eval corpus). Graphify stale for Stage 7 changes.
+- **Agent/status:** Claude Code — HANDED OFF (2026-12-23). Next agent may take the baton by rewriting this entry.
+- **Result:** Stage 8 Self-correction built on `feat/self-correction`: tool errors as observations, token/time limits, `run --verify`, `everdawn eval`. Also fixes the Codex schema, which blocked `plan`, `remember` and `mcp`. See `Everdawn-vault/Stages/08 - Self-correction.md`.
+- **Verified:** `npm test` = 87/87 with the real sandbox; CI mode 70 pass / 17 skip. No live provider run.
+- **Scope:** one PR to `main`, after the remaining Stage 7 PRs (`feat/context-budget`, then `feat/memory`).
+- **Checkpoint:** live evaluation (owner must set a token cap), then Stage 9. `EventLog.append` has no lock: add one before any parallel agents. Stage 4 (Ollama) still open. Graphify stale since Stage 7.
