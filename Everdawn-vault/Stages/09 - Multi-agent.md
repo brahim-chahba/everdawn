@@ -18,6 +18,20 @@ Goal: planner, one writer, reviewers and testers working on one run. Kept only i
 - **Agent names:** an event can carry the agent that wrote it, covered by the hash. The reviewer's log uses it.
 - **One writer per run:** a second CLI command that could change a run is refused at once. `status`, `history` and read-only tools still work.
 
+## Can the reviewer find real bugs?
+
+`everdawn eval review`, SubQ, 48 changes with one known bug and 24 correct ones. A catch counts only if the review names the bug.
+
+| Reviewer | Bugs caught | Correct changes rejected | Tokens |
+|---|---|---|---|
+| Stage 8 instructions | 32/48 (67%) | 14/24 (58%) | 1.27M |
+| Must quote the broken rule | 44/48 (92%) | 2/24 (8%) | 1.72M |
+
+- Both remaining rejections of correct changes pointed at real gaps in the reference material, since fixed.
+- Not a clean before and after: the instructions were tuned on these same 24 cases, and flaws in the reference solutions were fixed in between. New cases are needed to confirm it.
+- Groq's free tier (200k tokens a day per model) is too small for this test. `gpt-oss-20b` could not follow the output format.
+- Decision: the reviewer is worth keeping as a role.
+
 ## Design
 
 - A lock file appears together with its owner (process id, start time, host). A crashed owner's lock is taken over. A lock from another host is never judged; the error says which file to delete.
@@ -38,5 +52,4 @@ Goal: planner, one writer, reviewers and testers working on one run. Kept only i
 
 ## Next
 
-- Decide the reviewer's role from the known-bug results.
 - Harder work for the evaluation: a single SubQ agent solves the hard set (23 of 23), so it leaves nothing to improve.

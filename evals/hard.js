@@ -15,7 +15,7 @@ splitAmount(cents, weights) returns one whole number of cents per weight, in the
 - Each part is proportional to its weight, rounded down. The cents left over go one each to the parts with the largest fractions cut off; on a tie the earlier part wins.
 - A negative amount is a refund: its split is the exact mirror image of the split of the positive amount.
 - A part is never -0.
-- Weights are whole numbers or simple fractions such as 0.5, and small enough that no calculation overflows.
+- Weights are whole numbers or halves such as 1.5, and small enough that no calculation overflows.
 - Throw a RangeError when cents is not a safe integer, when weights is empty, when a weight is negative or not a finite number, or when all weights are zero.
 `,
       "src/split.js": raw`exports.splitAmount = (cents, weights) => {
@@ -473,7 +473,7 @@ const { compare } = require("../src/version.js");
 const ordered = [
   ["1.0.9", "1.0.10"], ["1.9.0", "1.10.0"], ["9.0.0", "10.0.0"], ["1.9.9", "2.0.0"],
   ["1.0.0-rc", "1.0.0"], ["1.0.0-2", "1.0.0-10"], ["1.0.0-99", "1.0.0-a"], ["1.0.0-alpha", "1.0.0-beta"],
-  ["1.0.0-abc", "1.0.0-b"], ["1.0.0-a", "1.0.0-a.1"], ["1.0.0-a.1", "1.0.0-a.2"], ["1.0.0-2", "1.0.0-1a"],
+  ["1.0.0-abc", "1.0.0-b"], ["1.0.0-a", "1.0.0-a.1"], ["1.0.0-a.1", "1.0.0-a.2"], ["1.0.0-a", "1.0.0-a.0"], ["1.0.0-Z", "1.0.0-a"], ["1.0.0-2", "1.0.0-1a"],
   ["1.0.0", "1.0.1-a"], ["1.0.0-z", "1.0.1-a"], ["1.2.9", "1.3.0"], ["1.9.9-z", "2.0.0-a"],
 ];
 for (const [low, high] of ordered) {
