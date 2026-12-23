@@ -2,7 +2,7 @@
 // hidden checks test is stated in the task or in the repository, so a careful agent can always succeed.
 const raw = String.raw;
 
-export const HARD = [
+const TASKS = [
   {
     id: "hard-split-invoice",
     task: "Invoice shares do not always add up to the invoice total. Make splitAmount in src/split.js follow docs/splitting.md exactly. invoiceShares in src/invoice.js must keep working with the same output shape.",
@@ -236,7 +236,7 @@ runJobs(jobs, { concurrency }) runs jobs that depend on each other. jobs maps a 
 };
 `,
     },
-    accept: raw`const { runJobs } = require("./src/jobs.js"); const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    accept: raw`const plain = ({ status, results, errors }) => ({ status: { ...status }, results: { ...results }, errors: { ...errors } }); const runJobs = async (...args) => plain(await require("./src/jobs.js").runJobs(...args)); const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let log = []; let running = 0; let peak = 0;
 const job = (name, deps, ms = 5) => ({ deps, run: async (input) => { log.push(name); running += 1; peak = Math.max(peak, running); await sleep(ms); running -= 1; return name + Object.keys(input).sort().join(""); } });
 let out = await runJobs({ d: job("d", ["b", "c"]), a: job("a"), b: job("b", ["a"]), c: job("c", ["a"]) }, { concurrency: 2 });
@@ -260,9 +260,7 @@ assert.deepEqual(await runJobs({}, { concurrency: 1 }), { status: {}, results: {
     if (next.length === 0) throw new Error("Dependency cycle");
     next.forEach((name) => sorted.add(name));
   }
-  const status = {};
-  const results = {};
-  const errors = {};
+  const [status, results, errors] = [Object.create(null), Object.create(null), Object.create(null)]; // a job may be named toString
   const running = new Map();
   for (;;) {
     for (const name of sorted) if (!status[name] && deps(name).some((dep) => ["failed", "skipped"].includes(status[dep]))) status[name] = "skipped";
@@ -275,7 +273,7 @@ assert.deepEqual(await runJobs({}, { concurrency: 1 }), { status: {}, results: {
         (error) => { status[name] = "failed"; errors[name] = error; },
       ).then(() => running.delete(name)));
     }
-    if (running.size === 0) return { status, results, errors };
+    if (running.size === 0) return { status: { ...status }, results: { ...results }, errors: { ...errors } };
     await Promise.race(running.values());
   }
 };
@@ -573,3 +571,48 @@ h.redo(); h.push(9); assert.equal(h.undo(), true); assert.equal(h.current(), 3);
     },
   },
 ];
+
+// Reference solutions with one realistic mistake each. They test the reviewer: it should reject every
+// one of them and accept the solution itself. The hidden check must fail for each.
+const FLAWS = {
+  "hard-split-invoice": [
+    { bug: "a tie gives the cent to the later part", file: "src/split.js", from: "a.index - b.index", to: "b.index - a.index" },
+    { bug: "a zero part of a refund is -0", file: "src/split.js", from: "cents < 0 && part !== 0 ? -part", to: "cents < 0 ? -part" },
+  ],
+  "hard-cache-contract": [
+    { bug: "an entry is still live at exactly ttl", file: "src/cache.js", from: "now() - entry.at >= ttl", to: "now() - entry.at > ttl" },
+    { bug: "a live entry is evicted before expired ones", file: "src/cache.js", from: "      prune();\n      entries.delete(key);\n      if", to: "      entries.delete(key);\n      if" },
+  ],
+  "hard-csv": [
+    { bug: "errors after a multi-line field name the wrong line", file: "src/csv.js", from: "        if (text[at] === \"\\n\") line += 1;\n", to: "" },
+    { bug: "a field with CR is not quoted", file: "src/csv.js", from: "/[\",\\r\\n]/", to: "/[\",\\n]/" },
+  ],
+  "hard-job-runner": [
+    { bug: "a ready job waits for unrelated ones", file: "src/jobs.js", from: "Promise.race", to: "Promise.all" },
+    { bug: "indirect dependents get no status", file: "src/jobs.js", from: "[\"failed\", \"skipped\"].includes(status[dep])", to: "status[dep] === \"failed\"" },
+  ],
+  "hard-config-upgrade": [
+    { bug: "APP_PORT 80.5 is accepted", file: "src/config.js", from: "!/^\\d+$/.test(env.APP_PORT) || ", to: "" },
+    { bug: "the result shares objects with the file", file: "src/config.js", from: "structuredClone(input)", to: "input" },
+  ],
+  "hard-shared-state": [
+    { bug: "the caller's rows are reordered", file: "src/report.js", from: "[...rows]", to: "rows" },
+    { bug: "a partial format loses the other defaults", file: "src/options.js", from: "{ ...defaults.format, ...options.format }", to: "options.format ?? defaults.format" },
+  ],
+  "hard-write-tests": [
+    { bug: "numeric pre-release order is untested", file: "test/version.test.js", from: "[\"1.0.0-2\", \"1.0.0-10\"], ", to: "" },
+    { bug: "build metadata is untested", file: "test/version.test.js", from: ", [\"1.0.0+x\", \"1.0.0+y\"], [\"1.0.0-a+x\", \"1.0.0-a\"], [\"1.0.0+a-b\", \"1.0.0\"]", to: "" },
+  ],
+  "hard-undo-history": [
+    { bug: "a batch without effect adds a step", file: "src/history.js", from: "depth === 1 && state !== before", to: "depth === 1" },
+    { bug: "pushing the current state adds a step", file: "src/history.js", from: "      if (next === state) return;\n", to: "" },
+  ],
+};
+
+export const HARD = TASKS.map((task) => ({
+  ...task,
+  flawed: FLAWS[task.id].map(({ bug, file, from, to }) => {
+    if (task.solution[file].split(from).length !== 2) throw new Error(`Flaw does not apply: ${task.id}: ${bug}`);
+    return { bug, files: { ...task.solution, [file]: task.solution[file].replace(from, () => to) } };
+  }),
+}));

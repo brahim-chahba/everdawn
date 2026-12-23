@@ -6,9 +6,9 @@ import { CORPUS } from "../evals/corpus.js";
 import { HARD } from "../evals/hard.js";
 import { createBudget, runAgent, tokensUsed } from "./agent.js";
 import { EventLog } from "./event-log.js";
-import { scorecard } from "./scorecard.js";
+import { interval, scorecard } from "./scorecard.js";
 import { ToolRunner } from "./tools.js";
-import { snapshot } from "./verify.js";
+import { snapshot, verifyRun } from "./verify.js";
 import { checkpoint, createRun, git } from "./workspace.js";
 
 // baseline = the agent before Stage 8 (first tool error ends the run); recover = errors are fed back;
@@ -92,9 +92,47 @@ export async function checkCorpus({ home, tasks, set }) {
     const run = await taskRun(task, "local", home);
     const before = await accepted(run, task);
     await writeFiles(run.workspace, task.solution);
-    results.push({ id: task.id, ok: !before && await accepted(run, task) });
+    let ok = !before && await accepted(run, task);
+    for (const flaw of task.flawed ?? []) {
+      await writeFiles(run.workspace, flaw.files);
+      if (await accepted(run, task)) ok = false;
+    }
+    results.push({ id: task.id, ok });
   }
   return { kind: "corpus-check", ok: results.every((item) => item.ok), results };
+}
+
+// Tests the reviewer alone: it judges each reference solution and each version with a known mistake.
+export async function evaluateReviewer({ home, provider, repeat = 1, maxTokens, tasks, set = "hard", concurrency = 1, providerCall }) {
+  if (!(maxTokens > 0)) throw new Error("A live evaluation needs a total token cap: --max-tokens N");
+  const selected = select(tasks, set).filter((task) => task.flawed);
+  const budget = createBudget({ maxTokens });
+  const pending = [];
+  for (let round = 1; round <= repeat; round += 1) {
+    for (const task of selected) for (const change of [{ files: task.solution }, ...task.flawed]) pending.push({ task, round, change });
+  }
+  const planned = pending.length;
+  const results = [];
+  const unjudged = [];
+  await Promise.all(Array.from({ length: concurrency }, async () => {
+    while (pending.length > 0) {
+      const { task, round, change } = pending.shift();
+      const run = await taskRun(task, provider, home);
+      await writeFiles(run.workspace, change.files);
+      const label = { id: task.id, round, run: run.id, bug: change.bug ?? null };
+      const { verdict, defects, error, stopped } = await verifyRun(run, task.task, { review: true }, { runAgent, provider, providerCall, budget });
+      if (verdict === "error") unjudged.push({ ...label, error: error ?? stopped });
+      else results.push({ ...label, verdict, right: (verdict === "accept") === !change.bug, defects });
+    }
+  }));
+  const count = (flawed, right) => results.filter((item) => Boolean(item.bug) === flawed && item.right === right).length;
+  const [caught, missed, approved, falseAlarms] = [count(true, true), count(true, false), count(false, true), count(false, false)];
+  return {
+    kind: "reviewer-evaluation", provider, code: await codeVersion(), planned, judged: results.length,
+    caughtDefects: caught, missedDefects: missed, catchRate95: interval(caught, caught + missed),
+    approvedCorrect: approved, falseAlarms, falseAlarmRate95: interval(falseAlarms, approved + falseAlarms),
+    tokens: budget.spent, ...(unjudged.length ? { unjudged } : {}), results,
+  };
 }
 
 export async function evaluate({ home, provider, mode = "recover", repeat = 1, maxTokens, maxSteps = 20, tasks, set, verifyProvider, resume, concurrency = 1, providerCall, retryDelayMs }) {

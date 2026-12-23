@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { contextUsage, runAgent, validateVerdict } from "../src/agent.js";
-import { checkCorpus, evaluate } from "../src/eval.js";
+import { checkCorpus, evaluate, evaluateReviewer } from "../src/eval.js";
 import { EventLog } from "../src/event-log.js";
 import { callProvider } from "../src/providers.js";
 import { phaseOf } from "../src/routing.js";
@@ -380,6 +380,16 @@ sandboxTest("attempts can run at once and still share the token cap", async () =
   assert.deepEqual([peak, report.results.map((item) => item.id), report.results.map((item) => item.tokens)], [3, base.tasks, [1000, 1000, 1000]]);
   const capped = await evaluate({ ...base, concurrency: 1, maxTokens: 1500 });
   assert.deepEqual([capped.answers.scored, capped.aborted.reason], [1, "token cap reached"]);
+});
+
+test("the reviewer evaluation counts caught and missed bugs and false alarms", async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), "everdawn-review-"));
+  const run = (reply) => evaluateReviewer({ home, provider: "local", maxTokens: 1e6, tasks: ["hard-cache-contract"], providerCall: async () => JSON.stringify(reply) });
+  const lenient = await run(accept);
+  assert.deepEqual([lenient.judged, lenient.caughtDefects, lenient.missedDefects, lenient.approvedCorrect, lenient.falseAlarms], [3, 0, 2, 1, 0]);
+  const harsh = await run(reject("no"));
+  assert.deepEqual([harsh.caughtDefects, harsh.missedDefects, harsh.approvedCorrect, harsh.falseAlarms], [2, 0, 0, 1]);
+  await assert.rejects(evaluateReviewer({ home, provider: "local" }), /token cap/);
 });
 
 test("comparing reports needs more than a small difference, and warns when they do not match", () => {

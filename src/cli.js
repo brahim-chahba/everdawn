@@ -5,7 +5,7 @@ import { loadEnvFile } from "node:process";
 import { contextUsage, runAgent } from "./agent.js";
 import { extensionDigest, registerExtension } from "./extensions.js";
 import { addNote, loadMemory, removeNote, repoKey } from "./memory.js";
-import { checkCorpus, evaluate } from "./eval.js";
+import { checkCorpus, evaluate, evaluateReviewer } from "./eval.js";
 import { checkProviderHealth } from "./provider-health.js";
 import { assertProvider } from "./providers.js";
 import { compareReports } from "./scorecard.js";
@@ -61,7 +61,7 @@ function output(value) {
 }
 
 function usage() {
-  return `Everdawn\n\nCommands:\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider name[:model]]\n      names: codex, claude, cloud, groq, local; for example claude:claude-sonnet-5-5\n  health <provider[:model]> [--workspace path]\n  run <run-id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]\n      [--verify '["npm","test"]' [--verify-provider name[:model]] [--no-review]]\n  switch <run-id> <provider[:model]>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network] [--approve action,...]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n  extension digest <dir>\n  extension add <run-id> <dir>\n  memory list [--repo path]\n  memory add <text> [--global] [--repo path]\n  memory rm <note-id> [--global] [--repo path]\n  eval [--set core|hard] [--task id,...]     check the tasks, no model\n  eval --live --provider name[:model] --max-tokens N [--mode baseline|recover|verified] [--repeat N] [--set core|hard] [--task id,...] [--verify-provider name[:model]] [--concurrency N]\n  eval --live --resume report.json --max-tokens N    run only the attempts that are missing\n  eval compare a.json b.json\n`;
+  return `Everdawn\n\nCommands:\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider name[:model]]\n      names: codex, claude, cloud, groq, local; for example claude:claude-sonnet-5-5\n  health <provider[:model]> [--workspace path]\n  run <run-id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]\n      [--verify '["npm","test"]' [--verify-provider name[:model]] [--no-review]]\n  switch <run-id> <provider[:model]>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network] [--approve action,...]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n  extension digest <dir>\n  extension add <run-id> <dir>\n  memory list [--repo path]\n  memory add <text> [--global] [--repo path]\n  memory rm <note-id> [--global] [--repo path]\n  eval [--set core|hard] [--task id,...]     check the tasks, no model\n  eval --live --provider name[:model] --max-tokens N [--mode baseline|recover|verified] [--repeat N] [--set core|hard] [--task id,...] [--verify-provider name[:model]] [--concurrency N]\n  eval --live --resume report.json --max-tokens N    run only the attempts that are missing\n  eval review --provider name[:model] --max-tokens N [--repeat N] [--concurrency N]    can this model catch known bugs?\n  eval compare a.json b.json\n`;
 }
 
 async function main(argv) {
@@ -120,7 +120,11 @@ async function main(argv) {
     const tasks = option(args, "--task")?.split(",").filter(Boolean);
     const set = option(args, "--set", "core");
     let report;
-    if (args.includes("--live")) {
+    if (values[0] === "review") {
+      const provider = option(args, "--provider");
+      assertProvider(provider);
+      report = await evaluateReviewer({ home: directory, provider, repeat: count(args, "--repeat"), maxTokens: count(args, "--max-tokens"), tasks, concurrency: count(args, "--concurrency") });
+    } else if (args.includes("--live")) {
       const file = option(args, "--resume");
       const resume = file && JSON.parse(await readFile(file, "utf8"));
       const plan = resume ?? {

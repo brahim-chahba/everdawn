@@ -40,6 +40,7 @@ Every run works on its own git clone under `.everdawn/runs/<id>/`; your reposito
 | `run … --verify '["npm","test"]' [--verify-provider …] [--no-review]` | Same, but finished work must pass your tests and an independent review |
 | `eval`, `eval --live --provider … --max-tokens N [--mode …] [--repeat N] [--set core|hard]` | Check the evaluation tasks; measure an agent on them |
 | `eval compare a.json b.json` | Compare two reports |
+| `eval review --provider … --max-tokens N` | Test whether a model catches known bugs as reviewer |
 | `tool <id> <tool> '<json>' [--approve-network] [--approve action,…]` | One manual, human-approved tool call |
 | `status`, `history`, `switch`, `rollback`, `runs` | Inspect and control runs |
 | `health <provider>` | Live provider check |
