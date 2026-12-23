@@ -4,29 +4,26 @@ const PROVIDERS = new Set(["codex", "claude", "cloud", "local"]);
 const SUBQ_BASE_URL = "https://api.subq.ai/v1";
 const SUBQ_MODEL = "subq-savant-1.4";
 
-const ARG_PROPERTIES = {
-  path: { type: ["string", "null"] },
-  query: { type: ["string", "null"] },
-  start: { type: ["number", "null"] },
-  end: { type: ["number", "null"] },
-  old: { type: ["string", "null"] },
-  new: { type: ["string", "null"] },
-  content: { type: ["string", "null"] },
-  createOnly: { type: ["boolean", "null"] },
-  from: { type: ["string", "null"] },
-  to: { type: ["string", "null"] },
-  recursive: { type: ["boolean", "null"] },
-  command: { type: ["array", "null"], items: { type: "string" } },
-  network: { type: ["boolean", "null"] },
-  reason: { type: ["string", "null"] },
-  limit: { type: ["number", "null"] },
-  text: { type: ["string", "null"] },
-  server: { type: ["string", "null"] },
-  method: { type: ["string", "null"] },
-  tool: { type: ["string", "null"] },
+const text = { type: "string" };
+const optional = (type) => ({ type: [type, "null"] });
+const shape = (properties) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
+
+// One small shape per kind of action. Strict schemas make every listed field mandatory, and with all
+// fields in one object Codex wrote junk into `path` when it wanted to stop there. Each shape starts
+// with a different key, as strict `anyOf` requires.
+const ARG_SHAPES = [
+  shape({ path: optional("string"), recursive: optional("boolean") }), // list, remove, diff
+  shape({ query: text, path: optional("string") }), // search
+  shape({ start: optional("number"), end: optional("number"), path: text }), // read
+  shape({ old: text, new: text, path: text }), // patch
+  shape({ content: text, createOnly: optional("boolean"), path: text }), // write
+  shape({ from: text, to: text }), // move
+  shape({ command: { type: "array", items: text }, network: optional("boolean") }), // exec, test
+  shape({ reason: text }), // checkpoint
+  shape({ text }), // remember
   // Strict schemas forbid free-form objects, so MCP arguments travel as a JSON string.
-  arguments: { type: ["string", "null"] },
-};
+  shape({ server: text, method: text, tool: optional("string"), arguments: optional("string") }), // mcp
+];
 
 const DECISION_SCHEMA = {
   type: "object",
@@ -34,12 +31,7 @@ const DECISION_SCHEMA = {
     kind: { type: "string", enum: ["tool", "plan", "final"] },
     id: { type: ["string", "null"] },
     tool: { type: ["string", "null"], enum: ["list", "search", "read", "patch", "write", "move", "remove", "exec", "test", "diff", "checkpoint", "remember", "mcp", null] },
-    args: {
-      type: ["object", "null"],
-      properties: ARG_PROPERTIES,
-      required: Object.keys(ARG_PROPERTIES),
-      additionalProperties: false,
-    },
+    args: { anyOf: [...ARG_SHAPES, { type: "null" }] },
     steps: {
       type: ["array", "null"],
       items: {

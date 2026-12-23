@@ -123,6 +123,12 @@ test("token and time limits stop the run before the next call", async () => {
   assert.equal(contextUsage(await slow.run.log.read()).estimatedCalls, 1, "missing usage is estimated and marked");
 });
 
+test("patch inserts replacement text literally", async () => {
+  const { run } = await fixture();
+  await new ToolRunner(run).invoke("patch", { path: "hello.txt", old: "hello", new: "$& $$" });
+  assert.equal(await readFile(path.join(run.workspace, "hello.txt"), "utf8"), "$& $$\n");
+});
+
 test("a malformed reply is retried with its error, but not forever and not in the baseline", async () => {
   const { run } = await fixture();
   const prompts = [];

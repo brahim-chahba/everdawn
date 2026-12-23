@@ -134,7 +134,7 @@ export class ToolRunner {
     const text = await readFile(file, "utf8");
     const first = text.indexOf(args.old);
     if (first < 0 || text.indexOf(args.old, first + 1) >= 0) throw new Error("old text must match exactly once");
-    await writeFile(file, text.replace(args.old, args.new));
+    await writeFile(file, text.replace(args.old, () => args.new));
     return { path: args.path, changed: true };
   }
 
