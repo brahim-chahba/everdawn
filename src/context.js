@@ -1,16 +1,19 @@
+import { parseProvider } from "./providers.js";
 import { git, observableState } from "./workspace.js";
 
 // A rough 4-chars-per-token estimate: providers tokenize differently, but the trend is what matters.
 export const estimateTokens = (text) => Math.ceil(text.length / 4);
 
-// Local models usually have small windows; hosted agents take far more. Owner overrides per provider:
+// Local models usually have small windows; hosted agents take far more. Groq's free tier allows 8k tokens
+// a minute, prompt and answer together. Owner overrides per provider:
 // EVERDAWN_<PROVIDER>_CONTEXT_TOKENS, e.g. EVERDAWN_LOCAL_CONTEXT_TOKENS=4096.
-const DEFAULT_BUDGET = { codex: 32_000, claude: 32_000, cloud: 32_000, local: 8_000 };
+const DEFAULT_BUDGET = { codex: 32_000, claude: 32_000, cloud: 32_000, groq: 5_000, local: 8_000 };
 const MIN_STATE_CHARS = 2_000;
 
 export function contextBudget(provider, env = process.env) {
-  const override = Number(env[`EVERDAWN_${provider.toUpperCase()}_CONTEXT_TOKENS`]);
-  return Number.isInteger(override) && override > 0 ? override : DEFAULT_BUDGET[provider] ?? 8_000;
+  const { name } = parseProvider(provider);
+  const override = Number(env[`EVERDAWN_${name.toUpperCase()}_CONTEXT_TOKENS`]);
+  return Number.isInteger(override) && override > 0 ? override : DEFAULT_BUDGET[name];
 }
 
 // The plan always travels in the context header, so its events are not repeated in the history.

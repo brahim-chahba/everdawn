@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import test from "node:test";
-import { callProvider } from "../src/providers.js";
+import { assertProvider, callProvider, parseProvider } from "../src/providers.js";
+import { contextBudget } from "../src/context.js";
 
 async function fakeProvider(handler) {
   const requests = [];
@@ -236,4 +237,43 @@ test("local adapter honors the OpenAI-compatible Chat Completions contract", asy
   } finally {
     await fake.close();
   }
+});
+
+test("a provider can name its model, which reaches every adapter", async () => {
+  assert.deepEqual(parseProvider("local:qwen2.5:7b"), { name: "local", model: "qwen2.5:7b" });
+  assert.deepEqual(parseProvider("groq"), { name: "groq", model: undefined });
+  for (const bad of ["grok", "claude:", "claude: x", "codex:--flag", "constructor", undefined]) assert.throws(() => assertProvider(bad), /provider/);
+  assert.equal(contextBudget("claude:any-model", {}), contextBudget("claude", {}));
+
+  let options;
+  class Codex { startThread(given) { options = given; return { run: async () => ({ finalResponse: "{}" }) }; } }
+  await callProvider("codex:gpt-test", "p", "/w", async () => ({ Codex }));
+  assert.equal(options.model, "gpt-test");
+  async function* query(given) { options = given.options; yield { type: "result", subtype: "success", result: "{}" }; }
+  await callProvider("claude:claude-sonnet-5-5", "p", "/w", async () => ({ query }));
+  assert.equal(options.model, "claude-sonnet-5-5");
+  await withEnv({ EVERDAWN_CLAUDE_MODEL: "from-env" }, () => callProvider("claude", "p", "/w", async () => ({ query })));
+  assert.equal(options.model, "from-env");
+});
+
+test("groq adapter asks for JSON from the chosen model", async () => {
+  const fake = await fakeProvider((request, response) => {
+    assert.equal(request.url, "/v1/chat/completions");
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: "{}" } }], usage: { prompt_tokens: 3, completion_tokens: 2 } }));
+  });
+  const usage = [];
+  try {
+    await withEnv({ GROQ_API_KEY: "test-key", EVERDAWN_GROQ_BASE_URL: fake.baseURL }, async () => {
+      await callProvider("groq:qwen/qwen3.8-27b", "state", "/unused", undefined, (item) => usage.push(item));
+      await callProvider("groq", "state", "/unused");
+    });
+    assert.deepEqual(fake.requests.map(({ body }) => body.model), ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"]);
+    assert.deepEqual(fake.requests[0].body.response_format, { type: "json_object" });
+    assert.equal(fake.requests[0].headers.authorization, "Bearer test-key");
+    assert.deepEqual(usage, [{ inputTokens: 3, outputTokens: 2 }]);
+  } finally {
+    await fake.close();
+  }
+  await withEnv({ GROQ_API_KEY: "" }, () => assert.rejects(callProvider("groq", "p", "/w"), /GROQ_API_KEY is required/));
 });

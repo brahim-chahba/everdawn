@@ -1,10 +1,11 @@
-import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { CORPUS } from "../evals/corpus.js";
 import { HARD } from "../evals/hard.js";
 import { createBudget, runAgent, tokensUsed } from "./agent.js";
+import { scorecard } from "./scorecard.js";
 import { ToolRunner } from "./tools.js";
 import { snapshot } from "./verify.js";
 import { checkpoint, createRun, git } from "./workspace.js";
@@ -40,10 +41,20 @@ async function taskRun(task, provider, home) {
   }
 }
 
+// Identifies the harness and the tasks, so results of different versions are never mixed.
+export async function codeVersion() {
+  const hash = createHash("sha256");
+  for (const folder of ["src", "evals"]) {
+    const directory = path.join(import.meta.dirname, "..", folder);
+    for (const name of (await readdir(directory)).sort()) hash.update(name).update(await readFile(path.join(directory, name)));
+  }
+  return hash.digest("hex").slice(0, 12);
+}
+
 // Runs the hidden script on a sandboxed copy. The nonce is printed only after every assertion, so
 // code that merely exits with 0 early does not count as success.
-async function accepted(run, task) {
-  const copy = await snapshot(run, await checkpoint(run, "eval acceptance"), "eval");
+async function accepted(run, task, commit) {
+  const copy = await snapshot(run, commit ?? await checkpoint(run, "eval acceptance"), "eval");
   try {
     const nonce = randomBytes(16).toString("hex");
     const script = path.join(copy.workspace, ".everdawn-accept.cjs");
@@ -79,25 +90,31 @@ export async function checkCorpus({ home, tasks, set }) {
   return { kind: "corpus-check", ok: results.every((item) => item.ok), results };
 }
 
-export async function evaluate({ home, provider, mode = "recover", repeat = 1, maxTokens, maxSteps = 20, tasks, set, providerCall, retryDelayMs }) {
+export async function evaluate({ home, provider, mode = "recover", repeat = 1, maxTokens, maxSteps = 20, tasks, set, verifyProvider, resume, providerCall, retryDelayMs }) {
   if (!MODES[mode]) throw new Error(`Unknown eval mode: ${mode}`);
   if (!Number.isInteger(repeat) || repeat < 1) throw new Error("--repeat must be a positive whole number");
   if (!(maxTokens > 0)) throw new Error("A live evaluation needs a total token cap: --max-tokens N");
+  if (verifyProvider && !MODES[mode].verify) throw new Error("--verify-provider needs --mode verified");
+  const settings = { ...MODES[mode], ...(verifyProvider ? { verify: { ...MODES[mode].verify, provider: verifyProvider } } : {}) };
+  const code = await codeVersion();
+  if (resume && resume.code !== code) throw new Error("Cannot resume: the code or the tasks changed since that report");
   const budget = createBudget({ maxTokens });
-  const results = [];
+  const results = [...(resume?.results ?? [])];
+  const done = new Set(results.map((item) => `${item.id}#${item.round}`));
   const skipped = [];
   let skipsInARow = 0;
   let aborted;
   const selected = select(tasks, set);
   outer: for (let round = 1; round <= repeat; round += 1) {
     for (const task of selected) {
+      if (done.has(`${task.id}#${round}`)) continue;
       const run = await taskRun(task, provider, home);
       const spentBefore = budget.spent;
       const startedAt = Date.now();
       let outcome;
       let error;
       try {
-        outcome = await runAgent(run, new ToolRunner(run), task.task, { ...MODES[mode], maxSteps, budget, providerCall, retryDelayMs });
+        outcome = await runAgent(run, new ToolRunner(run), task.task, { ...settings, maxSteps, budget, providerCall, retryDelayMs });
       } catch (failure) {
         error = failure.message;
       }
@@ -118,6 +135,10 @@ export async function evaluate({ home, provider, mode = "recover", repeat = 1, m
         break outer;
       }
       skipsInARow = 0;
+      const reviews = [];
+      for (const { data } of events.filter((event) => event.type === "verification.completed" && event.data.verdict !== "error")) {
+        reviews.push({ verdict: data.verdict, correct: await accepted(run, task, data.commit) });
+      }
       results.push({
         id: task.id, round, run: run.id,
         success: await accepted(run, task),
@@ -125,21 +146,22 @@ export async function evaluate({ home, provider, mode = "recover", repeat = 1, m
         steps: events.filter((event) => event.type === "provider.decision").length,
         tokens: budget.spent - spentBefore,
         estimated: tokensUsed(events).estimatedCalls > 0,
+        badCalls: events.filter((event) => event.type === "provider.call.failed").length,
         toolErrors: events.filter((event) => event.type === "tool.error").length,
         denials: events.filter((event) => event.type === "policy.decision" && !event.data.allowed).length,
-        repairs: outcome?.repairs ?? 0,
+        rejections: reviews.filter((item) => item.verdict === "reject").length,
+        reviews,
         seconds: Math.round((Date.now() - startedAt) / 1000),
         ...(outcome?.stopped ? { stopped: outcome.stopped } : {}),
         ...(error ? { error } : {}),
       });
     }
   }
-  const passed = results.filter((item) => item.success).length;
   return {
-    kind: "evaluation", provider, mode, planned: repeat * selected.length, scored: results.length, passed,
-    successRate: results.length ? passed / results.length : null,
-    falseSuccess: results.filter((item) => item.claimed && !item.success).length,
-    tokens: budget.spent, denials: results.reduce((sum, item) => sum + item.denials, 0),
+    kind: "evaluation", provider, mode, ...(verifyProvider ? { verifyProvider } : {}), code,
+    tasks: selected.map((task) => task.id), repeat, planned: repeat * selected.length,
+    complete: results.length === repeat * selected.length,
+    ...scorecard(results), denials: results.reduce((sum, item) => sum + item.denials, 0),
     ...(aborted ? { aborted } : {}), ...(skipped.length ? { skipped } : {}), results,
   };
 }

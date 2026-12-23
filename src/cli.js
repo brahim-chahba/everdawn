@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { loadEnvFile } from "node:process";
 import { contextUsage, runAgent } from "./agent.js";
@@ -8,6 +8,7 @@ import { addNote, loadMemory, removeNote, repoKey } from "./memory.js";
 import { checkCorpus, evaluate } from "./eval.js";
 import { checkProviderHealth } from "./provider-health.js";
 import { assertProvider } from "./providers.js";
+import { compareReports } from "./scorecard.js";
 import { ToolRunner } from "./tools.js";
 import { createRun, homeDirectory, loadRun, observableState, rollback, switchProvider } from "./workspace.js";
 
@@ -60,7 +61,7 @@ function output(value) {
 }
 
 function usage() {
-  return `Everdawn\n\nCommands:\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider codex|claude|cloud|local]\n  health <provider> [--workspace path]\n  run <run-id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]\n      [--verify '["npm","test"]' [--verify-provider name] [--no-review]]\n  switch <run-id> <provider>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network] [--approve action,...]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n  extension digest <dir>\n  extension add <run-id> <dir>\n  memory list [--repo path]\n  memory add <text> [--global] [--repo path]\n  memory rm <note-id> [--global] [--repo path]\n  eval [--set core|hard] [--task id,...]     check the tasks, no model\n  eval --live --provider name --max-tokens N [--mode baseline|recover|verified] [--repeat N] [--set core|hard] [--task id,...]\n`;
+  return `Everdawn\n\nCommands:\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider name[:model]]\n      names: codex, claude, cloud, groq, local; for example claude:claude-sonnet-5-5\n  health <provider[:model]> [--workspace path]\n  run <run-id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]\n      [--verify '["npm","test"]' [--verify-provider name[:model]] [--no-review]]\n  switch <run-id> <provider[:model]>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network] [--approve action,...]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n  extension digest <dir>\n  extension add <run-id> <dir>\n  memory list [--repo path]\n  memory add <text> [--global] [--repo path]\n  memory rm <note-id> [--global] [--repo path]\n  eval [--set core|hard] [--task id,...]     check the tasks, no model\n  eval --live --provider name[:model] --max-tokens N [--mode baseline|recover|verified] [--repeat N] [--set core|hard] [--task id,...] [--verify-provider name[:model]]\n  eval --live --resume report.json --max-tokens N    run only the attempts that are missing\n  eval compare a.json b.json\n`;
 }
 
 async function main(argv) {
@@ -107,6 +108,12 @@ async function main(argv) {
     else throw new Error("memory needs list, add or rm");
     return;
   }
+  if (command === "eval" && values[0] === "compare") {
+    if (values.length !== 3) throw new Error("eval compare needs two report files");
+    const [a, b] = await Promise.all(values.slice(1).map(async (file) => JSON.parse(await readFile(file, "utf8"))));
+    output(compareReports(a, b));
+    return;
+  }
   if (command === "eval") {
     // A home of its own: global memory and routing rules must not change the measurement.
     const directory = path.join(homeDirectory(), "evals", new Date().toISOString().replace(/[:.]/g, "-"));
@@ -114,11 +121,17 @@ async function main(argv) {
     const set = option(args, "--set", "core");
     let report;
     if (args.includes("--live")) {
-      const provider = option(args, "--provider");
-      assertProvider(provider);
+      const file = option(args, "--resume");
+      const resume = file && JSON.parse(await readFile(file, "utf8"));
+      const plan = resume ?? {
+        provider: option(args, "--provider"), mode: option(args, "--mode", "recover"), repeat: count(args, "--repeat") ?? 1,
+        verifyProvider: option(args, "--verify-provider"), tasks, set,
+      };
+      assertProvider(plan.provider);
+      if (plan.verifyProvider) assertProvider(plan.verifyProvider);
       const maxTokens = count(args, "--max-tokens");
       if (!maxTokens) throw new Error("A live evaluation needs a total token cap: --max-tokens N");
-      report = await evaluate({ home: directory, provider, mode: option(args, "--mode", "recover"), repeat: count(args, "--repeat") ?? 1, maxTokens, tasks, set });
+      report = await evaluate({ home: directory, maxTokens, resume, provider: plan.provider, mode: plan.mode, repeat: plan.repeat, verifyProvider: plan.verifyProvider, tasks: plan.tasks, set: plan.set });
       if (report.aborted) process.exitCode = 1;
     } else {
       report = await checkCorpus({ home: directory, tasks, set });

@@ -7,6 +7,7 @@ test("provider failures are normalized into stable categories", () => {
   assert.equal(classifyProviderFailure(Object.assign(new Error("unauthorized"), { status: 401 })), "logged-out");
   assert.equal(classifyProviderFailure(Object.assign(new Error("usage limit reached"), { status: 429 })), "quota");
   assert.equal(classifyProviderFailure(Object.assign(new Error("fetch failed"), { code: "ECONNREFUSED" })), "network");
+  assert.equal(classifyProviderFailure(Object.assign(new Error("The model `x` does not exist"), { status: 404 })), "configuration");
   assert.equal(classifyProviderFailure(new Error("Connection error.")), "network"); // the OpenAI client's wording
   assert.equal(classifyProviderFailure(new SyntaxError("bad JSON")), "invalid-response");
   assert.equal(classifyProviderFailure(new Error("service unavailable")), "provider");
