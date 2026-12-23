@@ -62,7 +62,7 @@ Self-correction: a failed or denied tool call is reported back to the agent. Two
 
 Verification: with `--verify`, your command runs first, sandboxed and offline, on a clean copy of the finished work. If it passes, a reviewer with fresh context and read-only tools accepts the change or lists defects. Rejected work goes back for at most two repairs, then the run reports `verified: false` and exits with code 1. Ignored files such as `node_modules` are not in the copy, so the command must work without them.
 
-Limits: token and time limits are checked before each model call, so the call already in flight can overshoot. Real usage is recorded when the provider returns it, otherwise it is estimated and marked.
+Limits: the token limit is checked before each model call, so the call already in flight can overshoot it. The time limit also cuts off the call in flight, and every call times out after 300 seconds (`EVERDAWN_PROVIDER_TIMEOUT_SECONDS`). Real usage is recorded when the provider returns it, otherwise it is estimated and marked.
 
 Evaluation: `everdawn eval` proves that each task in `evals/corpus.js` fails as given and passes with its reference solution, without a model. `--live` measures an agent with hidden acceptance checks and **spends tokens**, so it needs a total cap. Modes: `baseline` (first error ends the run), `recover`, `verified`.
 

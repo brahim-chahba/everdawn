@@ -17,13 +17,13 @@ status: active
 | 5. Hardening and release baseline | Complete (egress accepted risk) | [[05 - Hardening and Release Baseline]] | Git-config escape closed, RAM disk quota, nested-repo-safe checkpoints, unforgeable stop reasons, agent network guard; matrix closed. |
 | 6. Extensibility | Complete | [[06 - Extensibility]] | Manifest + digest pinning, capability scopes, fenced untrusted skills, sandboxed MCP client, sandboxed veto-only lifecycle hooks. |
 | 7. Intelligence | Complete | [[07 - Intelligence]] | Per-provider context budget (−77% prompt tokens on a measured run), plans that survive provider switches, layered global + per-repo memory (agent writes repo scope only), owner-ruled phase routing and failure fallback. |
-| 8. Self-correction | Built; live evaluation pending | [[08 - Self-correction]] | Tool errors fed back with stop rules, token/time limits, tests-then-reviewer verification with bounded repairs, 8-task evaluation corpus. Not complete until live results beat the baseline. |
+| 8. Self-correction | Complete on SubQ; Codex round incomplete | [[08 - Self-correction]] | Tool errors fed back with stop rules, token/time limits, tests-then-reviewer verification with bounded repairs, 8-task evaluation corpus. Live on SubQ: baseline 14/24, recover 23/24, verified 24/24. |
 | 9. Multi-agent development | Planned | — | Task graph, single active writer, parallel read-only reviewers and test agents. |
 | 10. Productization | Planned | — | TUI, daemon, IDE client, remote runners, stronger isolation, organization policy. |
 
 ## Current position
 
-Stages 5–7 are complete. Stage 7 added context budgets, plans, layered memory and routing; full suite 67/67 with real namespaces. Stage numbering now follows the evolutionary timeline in [[First-build]] (row 05 = Stage 7 here). Stage 8 is built (87/87) but not accepted: its live evaluation needs a token cap from the owner. Stage 9 starts after that result. Open: Stage 4's local-provider validation (Ollama, now in Ubuntu).
+Stages 5–7 are complete. Stage 7 added context budgets, plans, layered memory and routing; full suite 67/67 with real namespaces. Stage numbering now follows the evolutionary timeline in [[First-build]] (row 05 = Stage 7 here). Stage 8 met its goal on SubQ (baseline 14/24, recover 23/24); the reviewer's value is unproven and the Codex round is incomplete. Next: harder evaluation tasks, then Stage 9. Open: Stage 4's local-provider validation (Ollama, now in Ubuntu).
 
 ## Note convention
 
