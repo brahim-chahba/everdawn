@@ -123,6 +123,41 @@ test("token and time limits stop the run before the next call", async () => {
   assert.equal(contextUsage(await slow.run.log.read()).estimatedCalls, 1, "missing usage is estimated and marked");
 });
 
+test("a malformed reply is retried with its error, but not forever and not in the baseline", async () => {
+  const { run } = await fixture();
+  const prompts = [];
+  const replies = ['{"kind":"final"} {"kind":"final"}', "no json", JSON.stringify(final("ok"))];
+  const result = await runAgent(run, new ToolRunner(run), "task", { providerCall: async (_provider, prompt) => { prompts.push(prompt); return replies[prompts.length - 1]; } });
+  assert.deepEqual([result.summary, prompts.length], ["ok", 3]);
+  assert.match(prompts[2], /did not return a JSON decision/);
+  for (const [recover, expected] of [[undefined, 3], [false, 1]]) {
+    const bad = await fixture();
+    let calls = 0;
+    await assert.rejects(runAgent(bad.run, new ToolRunner(bad.run), "task", { recover, providerCall: async () => { calls += 1; return "no json"; } }), /JSON decision/);
+    assert.equal(calls, expected);
+  }
+});
+
+test("a hung provider call is aborted and retried; the time limit also cuts it off", async () => {
+  const { run } = await fixture();
+  const signals = [];
+  const hang = (_provider, _prompt, _workspace, _sdk, _onUsage, signal) => { signals.push(signal); return new Promise(() => {}); };
+  const result = await runAgent(run, new ToolRunner(run), "task", { callTimeoutMs: 30, providerCall: (...args) => (signals.length ? JSON.stringify(final("ok")) : hang(...args)) });
+  assert.equal(result.summary, "ok");
+  assert.equal(signals[0].aborted, true);
+  const [failure] = await types(run, "provider.call.failed");
+  assert.deepEqual([failure.category, /timed out/.test(failure.error)], ["network", true]);
+  const limited = await fixture();
+  const late = await runAgent(limited.run, new ToolRunner(limited.run), "task", { maxSeconds: 0.05, providerCall: hang });
+  assert.equal(late.stopped, "time-limit");
+});
+
+test("eval skips, rather than scores, an attempt ended by the connection", async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), "everdawn-eval-"));
+  const report = await evaluate({ home, provider: "local", maxTokens: 1e6, tasks: [CORPUS[0].id], providerCall: async () => { throw new Error("fetch failed"); } });
+  assert.deepEqual([report.scored, report.skipped.length, report.aborted], [0, 1, undefined]);
+});
+
 test("adapters report real usage, counting Claude's cached tokens as input", async () => {
   const got = [];
   async function* query() {

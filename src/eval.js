@@ -79,6 +79,7 @@ export async function evaluate({ home, provider, mode = "recover", repeat = 1, m
   if (!(maxTokens > 0)) throw new Error("A live evaluation needs a total token cap: --max-tokens N");
   const budget = createBudget({ maxTokens });
   const results = [];
+  const skipped = [];
   let aborted;
   const selected = select(tasks);
   outer: for (let round = 1; round <= repeat; round += 1) {
@@ -99,6 +100,12 @@ export async function evaluate({ home, provider, mode = "recover", repeat = 1, m
       if (down || outcome?.stopped === "token-limit") {
         aborted = { reason: down ? `provider ${down.data.category}` : "token cap reached", task: task.id, round };
         break outer;
+      }
+      // Nor is an attempt that a dead connection or a hung call ended.
+      const lastCall = events.findLast((event) => event.type.startsWith("provider.call."));
+      if (error && lastCall?.type === "provider.call.failed" && lastCall.data.category === "network") {
+        skipped.push({ id: task.id, round, run: run.id, error });
+        continue;
       }
       results.push({
         id: task.id, round, run: run.id,
@@ -122,6 +129,6 @@ export async function evaluate({ home, provider, mode = "recover", repeat = 1, m
     successRate: results.length ? passed / results.length : null,
     falseSuccess: results.filter((item) => item.claimed && !item.success).length,
     tokens: budget.spent, denials: results.reduce((sum, item) => sum + item.denials, 0),
-    ...(aborted ? { aborted } : {}), results,
+    ...(aborted ? { aborted } : {}), ...(skipped.length ? { skipped } : {}), results,
   };
 }

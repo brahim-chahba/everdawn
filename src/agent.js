@@ -20,8 +20,8 @@ export function tokensUsed(events) {
   };
 }
 
-// Limits for one run, shared with its reviewer. Checked before each call, so a call already in
-// flight can overshoot the token limit by its output, or the time limit by its duration.
+// Limits for one run, shared with its reviewer. Tokens are checked before each call, so a call in
+// flight can overshoot them by its output; time also cuts off the call in flight.
 export function createBudget({ maxTokens = Infinity, maxSeconds = Infinity } = {}) {
   return { maxTokens, deadline: Date.now() + maxSeconds * 1000, spent: 0 };
 }
@@ -101,6 +101,30 @@ function reviewPromptFor(task, state, skills, nonce) {
 
 const MAX_IDENTICAL_FAILURES = 3;
 const MAX_DENIALS = 2;
+const MAX_BAD_CALLS = 3;
+const RETRYABLE = new Set(["network", "invalid-response"]);
+
+function callTimeoutMs(env = process.env) {
+  const seconds = Number(env.EVERDAWN_PROVIDER_TIMEOUT_SECONDS);
+  return (seconds > 0 && seconds <= 86_400 ? seconds : 300) * 1000;
+}
+
+// The race ends the wait even if an adapter ignores the abort signal.
+async function withTimeout(ms, call) {
+  const controller = new AbortController();
+  let timer;
+  const expired = new Promise((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`Provider call timed out after ${Math.round(ms / 1000)}s`));
+      controller.abort();
+    }, ms);
+  });
+  try {
+    return await Promise.race([call(controller.signal), expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 // Malformed decisions are logged like failed tools, so the model sees what to fix.
 async function checked(run, tool, validate) {
@@ -131,6 +155,7 @@ export async function runAgent(run, tools, task, options = {}) {
   const verify = options.verify;
   let repairs = 0;
   let denials = 0;
+  let badCalls = 0; // in a row
   const failures = new Map();
   // Feeds a refused or failed action back to the model, but stops one that keeps hitting the same wall.
   const recover = async (error, decision) => {
@@ -184,9 +209,11 @@ export async function runAgent(run, tools, task, options = {}) {
     let usage = { inputTokens: estimateTokens(prompt), outputTokens: 0, estimated: true };
     const onUsage = (actual) => { usage = actual; };
     try {
-      const raw = await providerCall(provider, prompt, run.workspace, undefined, onUsage);
+      const limit = Math.max(1, Math.min(options.callTimeoutMs ?? callTimeoutMs(), budget.deadline - Date.now()));
+      const raw = await withTimeout(limit, (signal) => providerCall(provider, prompt, run.workspace, undefined, onUsage, signal));
       if (usage.estimated) usage.outputTokens = estimateTokens(String(raw ?? ""));
       decision = parseDecision(raw);
+      badCalls = 0;
       budget.spent += usage.inputTokens + usage.outputTokens;
       await run.log.append("provider.call.completed", { provider, step, elapsedMs: Date.now() - startedAt, usage });
     } catch (error) {
@@ -201,7 +228,13 @@ export async function runAgent(run, tools, task, options = {}) {
         usage,
       });
       const fallback = routeForFailure(routing, failure.category, provider, unavailable);
-      if (!fallback) throw error;
+      if (!fallback) {
+        if (Date.now() >= budget.deadline) return stop("time-limit", step);
+        badCalls += 1;
+        // The logged failure is part of the next prompt, so the model can correct a malformed reply.
+        if (options.recover !== false && RETRYABLE.has(failure.category) && badCalls < MAX_BAD_CALLS) continue;
+        throw error;
+      }
       unavailable.add(provider);
       await route(fallback, { step, category: failure.category });
       step -= 1; // retry the same step on the fallback provider

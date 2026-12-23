@@ -84,7 +84,7 @@ function report(onUsage, input, output) {
   if (Number.isFinite(input) && Number.isFinite(output)) onUsage({ inputTokens: input, outputTokens: output });
 }
 
-async function codex(prompt, workspace, loadSdk = () => import("@openai/codex-sdk"), onUsage) {
+async function codex(prompt, workspace, loadSdk = () => import("@openai/codex-sdk"), onUsage, signal) {
   const { Codex } = await loadSdk();
   const client = new Codex({ env: externalAgentEnv("codex") });
   const thread = client.startThread({
@@ -95,13 +95,15 @@ async function codex(prompt, workspace, loadSdk = () => import("@openai/codex-sd
     approvalPolicy: "never",
     threadSource: "everdawn",
   });
-  const turn = await thread.run(prompt, { outputSchema: DECISION_SCHEMA });
+  const turn = await thread.run(prompt, { outputSchema: DECISION_SCHEMA, ...(signal ? { signal } : {}) });
   report(onUsage, turn.usage?.input_tokens, turn.usage?.output_tokens); // input includes cached tokens
   return turn.finalResponse;
 }
 
-async function claude(prompt, workspace, loadSdk = () => import("@anthropic-ai/claude-agent-sdk"), onUsage) {
+async function claude(prompt, workspace, loadSdk = () => import("@anthropic-ai/claude-agent-sdk"), onUsage, signal) {
   const { query } = await loadSdk();
+  const abortController = new AbortController();
+  signal?.addEventListener("abort", () => abortController.abort(), { once: true });
   let result;
   for await (const message of query({
     prompt,
@@ -114,6 +116,7 @@ async function claude(prompt, workspace, loadSdk = () => import("@anthropic-ai/c
       permissionMode: "dontAsk",
       settingSources: [],
       maxTurns: 1,
+      ...(signal ? { abortController } : {}),
     },
   })) {
     if (message.type === "result") {
@@ -127,7 +130,7 @@ async function claude(prompt, workspace, loadSdk = () => import("@anthropic-ai/c
   return result;
 }
 
-async function cloud(prompt, _workspace, _loadSdk, onUsage) {
+async function cloud(prompt, _workspace, _loadSdk, onUsage, signal) {
   const subqKey = process.env.SUBQ_AI ?? process.env.SUBQ_API_KEY;
   const usesSubq = !process.env.EVERDAWN_CLOUD_API_KEY && Boolean(subqKey);
   const apiKey = process.env.EVERDAWN_CLOUD_API_KEY ?? subqKey ?? process.env.OPENAI_API_KEY;
@@ -137,12 +140,12 @@ async function cloud(prompt, _workspace, _loadSdk, onUsage) {
   if (!model) throw configurationError("EVERDAWN_CLOUD_MODEL is required");
   const { default: OpenAI } = await import("openai");
   const client = new OpenAI({ apiKey, baseURL });
-  const response = await client.responses.create({ model, input: prompt });
+  const response = await client.responses.create({ model, input: prompt }, { signal });
   report(onUsage, response.usage?.input_tokens, response.usage?.output_tokens);
   return response.output_text;
 }
 
-async function local(prompt, _workspace, _loadSdk, onUsage) {
+async function local(prompt, _workspace, _loadSdk, onUsage, signal) {
   const baseURL = process.env.EVERDAWN_LOCAL_BASE_URL;
   const model = process.env.EVERDAWN_LOCAL_MODEL;
   if (!baseURL || !model) throw configurationError("EVERDAWN_LOCAL_BASE_URL and EVERDAWN_LOCAL_MODEL are required");
@@ -152,12 +155,12 @@ async function local(prompt, _workspace, _loadSdk, onUsage) {
     model,
     messages: [{ role: "user", content: prompt }],
     temperature: 0,
-  });
+  }, { signal });
   report(onUsage, response.usage?.prompt_tokens, response.usage?.completion_tokens);
   return response.choices[0]?.message?.content ?? "";
 }
 
-export async function callProvider(name, prompt, workspace, loadSdk, onUsage = () => {}) {
+export async function callProvider(name, prompt, workspace, loadSdk, onUsage = () => {}, signal) {
   assertProvider(name);
-  return { codex, claude, cloud, local }[name](prompt, workspace, loadSdk, onUsage);
+  return { codex, claude, cloud, local }[name](prompt, workspace, loadSdk, onUsage, signal);
 }
