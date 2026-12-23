@@ -5,6 +5,7 @@ import path from "node:path";
 import { CORPUS } from "../evals/corpus.js";
 import { HARD } from "../evals/hard.js";
 import { createBudget, runAgent, tokensUsed } from "./agent.js";
+import { EventLog } from "./event-log.js";
 import { scorecard } from "./scorecard.js";
 import { ToolRunner } from "./tools.js";
 import { snapshot } from "./verify.js";
@@ -68,6 +69,12 @@ async function accepted(run, task, commit) {
   }
 }
 
+// The reviewer keeps its own log; its calls are part of the attempt's cost.
+async function reviewerEvents(run, verdicts) {
+  const logs = verdicts.filter((item) => item.reviewer).map((item) => new EventLog(path.join(run.directory, "children", item.reviewer, "events.jsonl")).read());
+  return (await Promise.all(logs)).flat();
+}
+
 // Named tasks may come from any set; otherwise the whole set runs.
 function select(ids, set = "core") {
   if (!Object.hasOwn(SETS, set)) throw new Error(`Unknown eval set: ${set}`);
@@ -90,7 +97,7 @@ export async function checkCorpus({ home, tasks, set }) {
   return { kind: "corpus-check", ok: results.every((item) => item.ok), results };
 }
 
-export async function evaluate({ home, provider, mode = "recover", repeat = 1, maxTokens, maxSteps = 20, tasks, set, verifyProvider, resume, providerCall, retryDelayMs }) {
+export async function evaluate({ home, provider, mode = "recover", repeat = 1, maxTokens, maxSteps = 20, tasks, set, verifyProvider, resume, concurrency = 1, providerCall, retryDelayMs }) {
   if (!MODES[mode]) throw new Error(`Unknown eval mode: ${mode}`);
   if (!Number.isInteger(repeat) || repeat < 1) throw new Error("--repeat must be a positive whole number");
   if (!(maxTokens > 0)) throw new Error("A live evaluation needs a total token cap: --max-tokens N");
@@ -105,58 +112,66 @@ export async function evaluate({ home, provider, mode = "recover", repeat = 1, m
   let skipsInARow = 0;
   let aborted;
   const selected = select(tasks, set);
-  outer: for (let round = 1; round <= repeat; round += 1) {
-    for (const task of selected) {
-      if (done.has(`${task.id}#${round}`)) continue;
-      const run = await taskRun(task, provider, home);
-      const spentBefore = budget.spent;
-      const startedAt = Date.now();
-      let outcome;
-      let error;
-      try {
-        outcome = await runAgent(run, new ToolRunner(run), task.task, { ...settings, maxSteps, budget, providerCall, retryDelayMs });
-      } catch (failure) {
-        error = failure.message;
-      }
-      const events = await run.log.read();
-      const down = events.find((event) => event.type === "provider.call.failed" && PROVIDER_DOWN.has(event.data.category));
-      // The environment ran out, not the agent: such an attempt is never scored as a failure.
-      if (down || outcome?.stopped === "token-limit") {
-        aborted = { reason: down ? `provider ${down.data.category}` : "token cap reached", task: task.id, round };
-        break outer;
-      }
-      // Nor is an attempt that a dead connection or a hung call ended.
-      const lastCall = events.findLast((event) => event.type.startsWith("provider.call."));
-      if (error && lastCall?.type === "provider.call.failed" && lastCall.data.category === "network") {
-        skipped.push({ id: task.id, round, run: run.id, error });
-        skipsInARow += 1;
-        if (skipsInARow < MAX_SKIPS) continue;
-        aborted = { reason: "provider unreachable", task: task.id, round };
-        break outer;
-      }
-      skipsInARow = 0;
-      const reviews = [];
-      for (const { data } of events.filter((event) => event.type === "verification.completed" && event.data.verdict !== "error")) {
-        reviews.push({ verdict: data.verdict, correct: await accepted(run, task, data.commit) });
-      }
-      results.push({
-        id: task.id, round, run: run.id,
-        success: await accepted(run, task),
-        claimed: Boolean(outcome && !outcome.stopped),
-        steps: events.filter((event) => event.type === "provider.decision").length,
-        tokens: budget.spent - spentBefore,
-        estimated: tokensUsed(events).estimatedCalls > 0,
-        badCalls: events.filter((event) => event.type === "provider.call.failed").length,
-        toolErrors: events.filter((event) => event.type === "tool.error").length,
-        denials: events.filter((event) => event.type === "policy.decision" && !event.data.allowed).length,
-        rejections: reviews.filter((item) => item.verdict === "reject").length,
-        reviews,
-        seconds: Math.round((Date.now() - startedAt) / 1000),
-        ...(outcome?.stopped ? { stopped: outcome.stopped } : {}),
-        ...(error ? { error } : {}),
-      });
-    }
+  const pending = [];
+  for (let round = 1; round <= repeat; round += 1) {
+    for (const task of selected) if (!done.has(`${task.id}#${round}`)) pending.push({ task, round });
   }
+  const attempt = async ({ task, round }) => {
+    const run = await taskRun(task, provider, home);
+    const startedAt = Date.now();
+    let outcome;
+    let error;
+    try {
+      outcome = await runAgent(run, new ToolRunner(run), task.task, { ...settings, maxSteps, budget, providerCall, retryDelayMs });
+    } catch (failure) {
+      error = failure.message;
+    }
+    const seconds = Math.round((Date.now() - startedAt) / 1000);
+    const events = await run.log.read();
+    const down = events.find((event) => event.type === "provider.call.failed" && PROVIDER_DOWN.has(event.data.category));
+    // The environment ran out, not the agent: such an attempt is never scored as a failure.
+    if (down || outcome?.stopped === "token-limit") {
+      aborted ??= { reason: down ? `provider ${down.data.category}` : "token cap reached", task: task.id, round };
+      return;
+    }
+    // Nor is an attempt that a dead connection or a hung call ended.
+    const lastCall = events.findLast((event) => event.type.startsWith("provider.call."));
+    if (error && lastCall?.type === "provider.call.failed" && lastCall.data.category === "network") {
+      skipped.push({ id: task.id, round, run: run.id, error });
+      skipsInARow += 1;
+      if (skipsInARow >= MAX_SKIPS) aborted ??= { reason: "provider unreachable", task: task.id, round };
+      return;
+    }
+    skipsInARow = 0;
+    const verdicts = events.filter((event) => event.type === "verification.completed").map((event) => event.data);
+    const reviews = [];
+    for (const data of verdicts.filter((item) => item.verdict !== "error")) {
+      reviews.push({ verdict: data.verdict, correct: await accepted(run, task, data.commit) });
+    }
+    const usage = tokensUsed([...events, ...await reviewerEvents(run, verdicts)]);
+    results.push({
+      id: task.id, round, run: run.id,
+      success: await accepted(run, task),
+      claimed: Boolean(outcome && !outcome.stopped),
+      steps: events.filter((event) => event.type === "provider.decision").length,
+      tokens: usage.tokensUsed,
+      estimated: usage.estimatedCalls > 0,
+      badCalls: events.filter((event) => event.type === "provider.call.failed").length,
+      toolErrors: events.filter((event) => event.type === "tool.error").length,
+      denials: events.filter((event) => event.type === "policy.decision" && !event.data.allowed).length,
+      rejections: reviews.filter((item) => item.verdict === "reject").length,
+      reviews,
+      seconds,
+      ...(outcome?.stopped ? { stopped: outcome.stopped } : {}),
+      ...(error ? { error } : {}),
+    });
+  };
+  // Attempts are independent runs, so several may go at once; they share the token cap.
+  await Promise.all(Array.from({ length: concurrency }, async () => {
+    while (!aborted && pending.length > 0) await attempt(pending.shift());
+  }));
+  const order = (item) => item.round * selected.length + selected.findIndex((task) => task.id === item.id);
+  results.sort((x, y) => order(x) - order(y));
   return {
     kind: "evaluation", provider, mode, ...(verifyProvider ? { verifyProvider } : {}), code,
     tasks: selected.map((task) => task.id), repeat, planned: repeat * selected.length,

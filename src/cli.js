@@ -61,7 +61,7 @@ function output(value) {
 }
 
 function usage() {
-  return `Everdawn\n\nCommands:\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider name[:model]]\n      names: codex, claude, cloud, groq, local; for example claude:claude-sonnet-5-5\n  health <provider[:model]> [--workspace path]\n  run <run-id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]\n      [--verify '["npm","test"]' [--verify-provider name[:model]] [--no-review]]\n  switch <run-id> <provider[:model]>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network] [--approve action,...]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n  extension digest <dir>\n  extension add <run-id> <dir>\n  memory list [--repo path]\n  memory add <text> [--global] [--repo path]\n  memory rm <note-id> [--global] [--repo path]\n  eval [--set core|hard] [--task id,...]     check the tasks, no model\n  eval --live --provider name[:model] --max-tokens N [--mode baseline|recover|verified] [--repeat N] [--set core|hard] [--task id,...] [--verify-provider name[:model]]\n  eval --live --resume report.json --max-tokens N    run only the attempts that are missing\n  eval compare a.json b.json\n`;
+  return `Everdawn\n\nCommands:\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider name[:model]]\n      names: codex, claude, cloud, groq, local; for example claude:claude-sonnet-5-5\n  health <provider[:model]> [--workspace path]\n  run <run-id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]\n      [--verify '["npm","test"]' [--verify-provider name[:model]] [--no-review]]\n  switch <run-id> <provider[:model]>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network] [--approve action,...]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n  extension digest <dir>\n  extension add <run-id> <dir>\n  memory list [--repo path]\n  memory add <text> [--global] [--repo path]\n  memory rm <note-id> [--global] [--repo path]\n  eval [--set core|hard] [--task id,...]     check the tasks, no model\n  eval --live --provider name[:model] --max-tokens N [--mode baseline|recover|verified] [--repeat N] [--set core|hard] [--task id,...] [--verify-provider name[:model]] [--concurrency N]\n  eval --live --resume report.json --max-tokens N    run only the attempts that are missing\n  eval compare a.json b.json\n`;
 }
 
 async function main(argv) {
@@ -131,7 +131,7 @@ async function main(argv) {
       if (plan.verifyProvider) assertProvider(plan.verifyProvider);
       const maxTokens = count(args, "--max-tokens");
       if (!maxTokens) throw new Error("A live evaluation needs a total token cap: --max-tokens N");
-      report = await evaluate({ home: directory, maxTokens, resume, provider: plan.provider, mode: plan.mode, repeat: plan.repeat, verifyProvider: plan.verifyProvider, tasks: plan.tasks, set: plan.set });
+      report = await evaluate({ home: directory, maxTokens, resume, concurrency: count(args, "--concurrency"), provider: plan.provider, mode: plan.mode, repeat: plan.repeat, verifyProvider: plan.verifyProvider, tasks: plan.tasks, set: plan.set });
       if (report.aborted) process.exitCode = 1;
     } else {
       report = await checkCorpus({ home: directory, tasks, set });

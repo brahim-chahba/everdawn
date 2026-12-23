@@ -146,6 +146,23 @@ test("a malformed reply is retried with its error, but not forever and not in th
   }
 });
 
+test("only the first of several actions in one reply is used, and nothing may follow a final", async () => {
+  const { run } = await fixture();
+  const prompts = [];
+  const first = tool("w1", "write", { path: "a.txt", content: "brace } and quote \" stay\n" });
+  const replies = [
+    `${JSON.stringify(first)}\n\n${JSON.stringify(tool("r1", "remove", { path: "hello.txt" }))}`,
+    `${JSON.stringify(final())}\n${JSON.stringify(tool("r2", "remove", { path: "hello.txt" }))}`,
+    JSON.stringify(final("ok")),
+  ];
+  const result = await runAgent(run, new ToolRunner(run), "task", { providerCall: async (_provider, prompt) => { prompts.push(prompt); return replies[prompts.length - 1]; } });
+  assert.deepEqual([result.summary, prompts.length], ["ok", 3]);
+  assert.equal(await readFile(path.join(run.workspace, "a.txt"), "utf8"), 'brace } and quote " stay\n');
+  assert.equal(await readFile(path.join(run.workspace, "hello.txt"), "utf8"), "hello\n");
+  assert.match(prompts[1], /only the first action/);
+  assert.deepEqual((await types(run, "tool.request")).map((data) => data.tool), ["write"]);
+});
+
 test("a hung provider call is aborted and retried; the time limit also cuts it off", async () => {
   const { run } = await fixture();
   const signals = [];
@@ -346,6 +363,23 @@ sandboxTest("a stopped evaluation resumes with only the missing attempts, on the
   const second = await evaluate({ ...base, resume: first, providerCall: async () => { resumed += 1; return JSON.stringify(final()); } });
   assert.deepEqual([second.complete, resumed, second.results.map((item) => item.round)], [true, 1, [1, 2]]);
   await assert.rejects(evaluate({ ...base, resume: { ...first, code: "other" } }), /changed since/);
+});
+
+sandboxTest("attempts can run at once and still share the token cap", async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), "everdawn-eval-"));
+  let active = 0;
+  let peak = 0;
+  const providerCall = async (_provider, _prompt, _workspace, _sdk, onUsage) => {
+    active += 1; peak = Math.max(peak, active);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    active -= 1; onUsage({ inputTokens: 900, outputTokens: 100 });
+    return JSON.stringify(final());
+  };
+  const base = { home, provider: "local", tasks: CORPUS.slice(0, 3).map(({ id }) => id), concurrency: 3, providerCall };
+  const report = await evaluate({ ...base, maxTokens: 1e6 });
+  assert.deepEqual([peak, report.results.map((item) => item.id), report.results.map((item) => item.tokens)], [3, base.tasks, [1000, 1000, 1000]]);
+  const capped = await evaluate({ ...base, concurrency: 1, maxTokens: 1500 });
+  assert.deepEqual([capped.answers.scored, capped.aborted.reason], [1, "token cap reached"]);
 });
 
 test("comparing reports needs more than a small difference, and warns when they do not match", () => {

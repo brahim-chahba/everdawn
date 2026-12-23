@@ -38,6 +38,38 @@ export function contextUsage(events) {
   };
 }
 
+// End of the first complete {...} in the text, or -1. Braces inside strings do not count.
+function firstObjectEnd(text, start) {
+  let depth = 0;
+  let quoted = false;
+  for (let index = start; index < text.length; index += 1) {
+    const char = text[index];
+    if (quoted) {
+      if (char === "\\") index += 1;
+      else if (char === '"') quoted = false;
+    } else if (char === '"') quoted = true;
+    else if (char === "{") depth += 1;
+    else if (char === "}" && --depth === 0) return index;
+  }
+  return -1;
+}
+
+// Some models send several actions at once. Only the first is used: the others were written without
+// seeing its result. Nothing may follow a final, so work announced after "done" is never dropped.
+function parseReply(text) {
+  try {
+    return { decision: parseDecision(text), ignoredChars: 0 };
+  } catch (error) {
+    const start = text.indexOf("{");
+    const end = start < 0 ? -1 : firstObjectEnd(text, start);
+    const rest = text.slice(end + 1).trim();
+    if (end < 0 || !rest.includes("{")) throw error;
+    const decision = parseDecision(text.slice(start, end + 1));
+    if (decision.kind === "final") throw error;
+    return { decision, ignoredChars: rest.length };
+  }
+}
+
 function parseDecision(text) {
   const trimmed = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
   const start = trimmed.indexOf("{");
@@ -206,13 +238,14 @@ export async function runAgent(run, tools, task, options = {}) {
       ...(extensions.length ? { extensions } : {}),
     });
     let decision;
+    let ignoredChars = 0;
     let usage = { inputTokens: estimateTokens(prompt), outputTokens: 0, estimated: true };
     const onUsage = (actual) => { usage = actual; };
     try {
       const limit = Math.max(1, Math.min(options.callTimeoutMs ?? callTimeoutMs(), budget.deadline - Date.now()));
       const raw = await withTimeout(limit, (signal) => providerCall(provider, prompt, run.workspace, undefined, onUsage, signal));
       if (usage.estimated) usage.outputTokens = estimateTokens(String(raw ?? ""));
-      decision = parseDecision(raw);
+      ({ decision, ignoredChars } = parseReply(String(raw ?? "")));
       badCalls = 0;
       budget.spent += usage.inputTokens + usage.outputTokens;
       await run.log.append("provider.call.completed", { provider, step, elapsedMs: Date.now() - startedAt, usage });
@@ -244,7 +277,7 @@ export async function runAgent(run, tools, task, options = {}) {
       step -= 1; // retry the same step on the fallback provider
       continue;
     }
-    await run.log.append("provider.decision", { provider, step, decision });
+    await run.log.append("provider.decision", { provider, step, decision, ...(ignoredChars ? { note: "only the first action of this reply was used; send one per reply", ignoredChars } : {}) });
     try {
       if (decision.kind === "plan") {
         await run.log.append("plan.updated", { provider, step, steps: await checked(run, "plan", () => validatePlan(decision.steps)) });
