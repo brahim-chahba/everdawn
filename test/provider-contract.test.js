@@ -71,8 +71,13 @@ test("Codex adapter constrains the SDK thread and requests structured output", a
     threadSource: "everdawn",
   });
   assert.equal(calls.run.prompt, "portable state");
-  assert.deepEqual(calls.run.options.outputSchema.required, ["kind", "id", "tool", "args", "summary"]);
-  assert.deepEqual(calls.run.options.outputSchema.properties.kind.enum, ["tool", "final"]);
+  assert.deepEqual(calls.run.options.outputSchema.required, ["kind", "id", "tool", "args", "steps", "verdict", "defects", "summary"]);
+  assert.deepEqual(calls.run.options.outputSchema.properties.kind.enum, ["tool", "plan", "final"]);
+  // Every tool a profile can allow must be expressible, or Codex silently cannot use it.
+  const { PROFILES } = await import("../src/policy.js");
+  const tools = calls.run.options.outputSchema.properties.tool.enum;
+  for (const tool of PROFILES.test) if (tool !== "history") assert.ok(tools.includes(tool), `${tool} missing from the Codex schema`);
+  for (const arg of ["text", "server", "method", "tool", "arguments"]) assert.ok(calls.run.options.outputSchema.properties.args.properties[arg]);
 });
 
 test("Claude adapter disables tools and accepts a successful SDK result", async () => {

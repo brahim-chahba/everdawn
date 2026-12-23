@@ -32,7 +32,9 @@ export async function loadRouting(home) {
 }
 
 // Derived only from the recorded plan: none yet → plan; open steps → implement; all done → verify.
-export function phaseOf(plan) {
+// Rejected work goes back to the implementer whatever the plan says.
+export function phaseOf(plan, rejected = false) {
+  if (rejected) return "implement";
   if (!plan) return "plan";
   return plan.every((step) => step.status === "done") ? "verify" : "implement";
 }

@@ -36,7 +36,9 @@ Every run works on its own git clone under `.everdawn/runs/<id>/`; your reposito
 | Command | Purpose |
 |---|---|
 | `create <repo> [--profile …] [--provider …]` | New run on a private clone |
-| `run <id> <task> [--max-steps N]` | Autonomous agent loop |
+| `run <id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]` | Autonomous agent loop, stopped at its limits |
+| `run … --verify '["npm","test"]' [--verify-provider …] [--no-review]` | Same, but finished work must pass your tests and an independent review |
+| `eval`, `eval --live --provider … --max-tokens N [--mode …] [--repeat N]` | Check the evaluation tasks; measure an agent on them |
 | `tool <id> <tool> '<json>' [--approve-network] [--approve action,…]` | One manual, human-approved tool call |
 | `status`, `history`, `switch`, `rollback`, `runs` | Inspect and control runs |
 | `health <provider>` | Live provider check |
@@ -55,6 +57,14 @@ Routing (optional): put rules in `.everdawn/routing.json`. Each phase maps to on
 { "phases": { "plan": "claude", "implement": "codex", "verify": "claude" },
   "fallback": { "quota": ["claude", "cloud"], "network": ["local"] } }
 ```
+
+Self-correction: a failed or denied tool call is reported back to the agent. Two denials, or the same failure three times, stop the run; a broken sandbox or event log stops it at once.
+
+Verification: with `--verify`, your command runs first, sandboxed and offline, on a clean copy of the finished work. If it passes, a reviewer with fresh context and read-only tools accepts the change or lists defects. Rejected work goes back for at most two repairs, then the run reports `verified: false` and exits with code 1. Ignored files such as `node_modules` are not in the copy, so the command must work without them.
+
+Limits: token and time limits are checked before each model call, so the call already in flight can overshoot. Real usage is recorded when the provider returns it, otherwise it is estimated and marked.
+
+Evaluation: `everdawn eval` proves that each task in `evals/corpus.js` fails as given and passes with its reference solution, without a model. `--live` measures an agent with hidden acceptance checks and **spends tokens**, so it needs a total cap. Modes: `baseline` (first error ends the run), `recover`, `verified`.
 
 ## Security model
 

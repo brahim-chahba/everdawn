@@ -43,6 +43,7 @@ export async function loadRun(id, home = homeDirectory()) {
   const metadata = JSON.parse(await readFile(path.join(directory, "run.json"), "utf8"));
   return {
     ...metadata,
+    home,
     directory,
     workspace: path.join(directory, "workspace"),
     log: new EventLog(path.join(directory, "events.jsonl")),

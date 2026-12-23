@@ -14,7 +14,13 @@ export function contextBudget(provider, env = process.env) {
 }
 
 // The plan always travels in the context header, so its events are not repeated in the history.
-const bookkeeping = new Set(["provider.call.started", "provider.call.completed", "plan.updated"]);
+const bookkeeping = new Set(["provider.call.started", "provider.call.completed", "plan.updated", "verification.completed"]);
+
+// The latest verdict, until the run it judged is over.
+export function lastVerification(events) {
+  const event = events.findLast((item) => ["verification.completed", "run.completed", "run.stopped"].includes(item.type));
+  return event?.type === "verification.completed" ? event.data : null;
+}
 
 export function currentPlan(events) {
   return events.findLast((event) => event.type === "plan.updated")?.data.steps ?? null;
@@ -68,10 +74,14 @@ export async function buildContext(run, availableChars) {
   };
   const plan = currentPlan(events);
   if (plan) context.plan = plan;
+  const verification = lastVerification(events);
+  if (verification?.verdict === "reject") {
+    context.verificationRejected = { untrusted: true, source: verification.source, defects: clip(verification.defects.join("\n"), Math.floor(room * 0.2)) };
+  }
   room -= size(context);
 
   const history = events.filter(relevant);
-  const lastOutcome = history.findLast((event) => event.type === "tool.result" || event.type === "tool.error");
+  const lastOutcome = history.findLast((event) => ["tool.result", "tool.error", "policy.decision"].includes(event.type));
   if (lastOutcome) {
     context.lastToolOutcome = fitted(lastOutcome, Math.floor(room * 0.4));
     room -= size(context.lastToolOutcome) + 20;

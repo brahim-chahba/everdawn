@@ -20,23 +20,40 @@ const ARG_PROPERTIES = {
   network: { type: ["boolean", "null"] },
   reason: { type: ["string", "null"] },
   limit: { type: ["number", "null"] },
+  text: { type: ["string", "null"] },
+  server: { type: ["string", "null"] },
+  method: { type: ["string", "null"] },
+  tool: { type: ["string", "null"] },
+  // Strict schemas forbid free-form objects, so MCP arguments travel as a JSON string.
+  arguments: { type: ["string", "null"] },
 };
 
 const DECISION_SCHEMA = {
   type: "object",
   properties: {
-    kind: { type: "string", enum: ["tool", "final"] },
+    kind: { type: "string", enum: ["tool", "plan", "final"] },
     id: { type: ["string", "null"] },
-    tool: { type: ["string", "null"], enum: ["list", "search", "read", "patch", "write", "move", "remove", "exec", "test", "diff", "checkpoint", null] },
+    tool: { type: ["string", "null"], enum: ["list", "search", "read", "patch", "write", "move", "remove", "exec", "test", "diff", "checkpoint", "remember", "mcp", null] },
     args: {
       type: ["object", "null"],
       properties: ARG_PROPERTIES,
       required: Object.keys(ARG_PROPERTIES),
       additionalProperties: false,
     },
+    steps: {
+      type: ["array", "null"],
+      items: {
+        type: "object",
+        properties: { text: { type: "string" }, status: { type: "string", enum: ["pending", "in_progress", "done"] } },
+        required: ["text", "status"],
+        additionalProperties: false,
+      },
+    },
+    verdict: { type: ["string", "null"], enum: ["accept", "reject", null] },
+    defects: { type: ["array", "null"], items: { type: "string" } },
     summary: { type: ["string", "null"] },
   },
-  required: ["kind", "id", "tool", "args", "summary"],
+  required: ["kind", "id", "tool", "args", "steps", "verdict", "defects", "summary"],
   additionalProperties: false,
 };
 
@@ -62,7 +79,12 @@ function externalAgentEnv(provider) {
   return env;
 }
 
-async function codex(prompt, workspace, loadSdk = () => import("@openai/codex-sdk")) {
+// Adapters report real token counts through `onUsage` when the provider returns them.
+function report(onUsage, input, output) {
+  if (Number.isFinite(input) && Number.isFinite(output)) onUsage({ inputTokens: input, outputTokens: output });
+}
+
+async function codex(prompt, workspace, loadSdk = () => import("@openai/codex-sdk"), onUsage) {
   const { Codex } = await loadSdk();
   const client = new Codex({ env: externalAgentEnv("codex") });
   const thread = client.startThread({
@@ -73,10 +95,12 @@ async function codex(prompt, workspace, loadSdk = () => import("@openai/codex-sd
     approvalPolicy: "never",
     threadSource: "everdawn",
   });
-  return (await thread.run(prompt, { outputSchema: DECISION_SCHEMA })).finalResponse;
+  const turn = await thread.run(prompt, { outputSchema: DECISION_SCHEMA });
+  report(onUsage, turn.usage?.input_tokens, turn.usage?.output_tokens); // input includes cached tokens
+  return turn.finalResponse;
 }
 
-async function claude(prompt, workspace, loadSdk = () => import("@anthropic-ai/claude-agent-sdk")) {
+async function claude(prompt, workspace, loadSdk = () => import("@anthropic-ai/claude-agent-sdk"), onUsage) {
   const { query } = await loadSdk();
   let result;
   for await (const message of query({
@@ -93,6 +117,8 @@ async function claude(prompt, workspace, loadSdk = () => import("@anthropic-ai/c
     },
   })) {
     if (message.type === "result") {
+      const usage = message.usage; // here cached tokens are counted apart from input_tokens
+      if (usage) report(onUsage, usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0), usage.output_tokens);
       if (message.subtype !== "success" || message.is_error) throw new Error(message.result ?? message.subtype);
       result = message.result;
     }
@@ -101,7 +127,7 @@ async function claude(prompt, workspace, loadSdk = () => import("@anthropic-ai/c
   return result;
 }
 
-async function cloud(prompt) {
+async function cloud(prompt, _workspace, _loadSdk, onUsage) {
   const subqKey = process.env.SUBQ_AI ?? process.env.SUBQ_API_KEY;
   const usesSubq = !process.env.EVERDAWN_CLOUD_API_KEY && Boolean(subqKey);
   const apiKey = process.env.EVERDAWN_CLOUD_API_KEY ?? subqKey ?? process.env.OPENAI_API_KEY;
@@ -112,10 +138,11 @@ async function cloud(prompt) {
   const { default: OpenAI } = await import("openai");
   const client = new OpenAI({ apiKey, baseURL });
   const response = await client.responses.create({ model, input: prompt });
+  report(onUsage, response.usage?.input_tokens, response.usage?.output_tokens);
   return response.output_text;
 }
 
-async function local(prompt) {
+async function local(prompt, _workspace, _loadSdk, onUsage) {
   const baseURL = process.env.EVERDAWN_LOCAL_BASE_URL;
   const model = process.env.EVERDAWN_LOCAL_MODEL;
   if (!baseURL || !model) throw configurationError("EVERDAWN_LOCAL_BASE_URL and EVERDAWN_LOCAL_MODEL are required");
@@ -126,10 +153,11 @@ async function local(prompt) {
     messages: [{ role: "user", content: prompt }],
     temperature: 0,
   });
+  report(onUsage, response.usage?.prompt_tokens, response.usage?.completion_tokens);
   return response.choices[0]?.message?.content ?? "";
 }
 
-export async function callProvider(name, prompt, workspace, loadSdk) {
+export async function callProvider(name, prompt, workspace, loadSdk, onUsage = () => {}) {
   assertProvider(name);
-  return { codex, claude, cloud, local }[name](prompt, workspace, loadSdk);
+  return { codex, claude, cloud, local }[name](prompt, workspace, loadSdk, onUsage);
 }

@@ -228,7 +228,7 @@ test("autonomous runs never get network, even with --approve-network on the CLI"
   try {
     const { spawn } = await import("node:child_process");
     const cli = fileURLToPath(new URL("../src/cli.js", import.meta.url));
-    const child = spawn(process.execPath, [cli, "run", run.id, "fetch something", "--approve-network", "--max-steps", "1"], {
+    const child = spawn(process.execPath, [cli, "run", run.id, "fetch something", "--approve-network", "--max-steps", "2"], {
       env: {
         ...process.env,
         EVERDAWN_HOME: home,
