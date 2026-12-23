@@ -1,10 +1,13 @@
 #!/usr/bin/env node
-import { readdir } from "node:fs/promises";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { loadEnvFile } from "node:process";
 import { contextUsage, runAgent } from "./agent.js";
 import { extensionDigest, registerExtension } from "./extensions.js";
+import { addNote, loadMemory, removeNote, repoKey } from "./memory.js";
+import { checkCorpus, evaluate } from "./eval.js";
 import { checkProviderHealth } from "./provider-health.js";
+import { assertProvider } from "./providers.js";
 import { ToolRunner } from "./tools.js";
 import { createRun, homeDirectory, loadRun, observableState, rollback, switchProvider } from "./workspace.js";
 
@@ -19,13 +22,37 @@ function option(args, name, fallback) {
   return index < 0 ? fallback : args[index + 1];
 }
 
+const flags = new Set(["--approve-network", "--global", "--live", "--no-review"]);
+
 function positional(args) {
   const values = [];
   for (let index = 0; index < args.length; index += 1) {
-    if (args[index].startsWith("--")) index += args[index] === "--approve-network" ? 0 : 1;
+    if (args[index].startsWith("--")) index += flags.has(args[index]) ? 0 : 1;
     else values.push(args[index]);
   }
   return values;
+}
+
+function count(args, name) {
+  const text = option(args, name);
+  if (text === undefined && !args.includes(name)) return undefined;
+  const value = Number(text);
+  if (!Number.isInteger(value) || value < 1) throw new Error(`${name} must be a positive whole number`);
+  return value;
+}
+
+// The owner's test command as a JSON array, so nothing is ever passed through a shell.
+function verification(args) {
+  if (!args.includes("--verify")) {
+    if (args.includes("--verify-provider") || args.includes("--no-review")) throw new Error("--verify-provider and --no-review need --verify");
+    return undefined;
+  }
+  let command;
+  try { command = JSON.parse(option(args, "--verify")); } catch { command = null; }
+  if (!Array.isArray(command) || command.length === 0 || command.some((part) => typeof part !== "string")) throw new Error(`--verify needs a JSON array such as '["npm","test"]'`);
+  const provider = option(args, "--verify-provider");
+  if (provider !== undefined) assertProvider(provider);
+  return { command, review: !args.includes("--no-review"), ...(provider ? { provider } : {}) };
 }
 
 function output(value) {
@@ -33,7 +60,7 @@ function output(value) {
 }
 
 function usage() {
-  return `Everdawn\n\nCommands:\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider codex|claude|cloud|local]\n  health <provider> [--workspace path]\n  run <run-id> <task> [--max-steps N]\n  switch <run-id> <provider>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network] [--approve action,...]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n  extension digest <dir>\n  extension add <run-id> <dir>\n`;
+  return `Everdawn\n\nCommands:\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider codex|claude|cloud|local]\n  health <provider> [--workspace path]\n  run <run-id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]\n      [--verify '["npm","test"]' [--verify-provider name] [--no-review]]\n  switch <run-id> <provider>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network] [--approve action,...]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n  extension digest <dir>\n  extension add <run-id> <dir>\n  memory list [--repo path]\n  memory add <text> [--global] [--repo path]\n  memory rm <note-id> [--global] [--repo path]\n  eval [--task id,...]                       check the corpus, no model\n  eval --live --provider name --max-tokens N [--mode baseline|recover|verified] [--repeat N] [--task id,...]\n`;
 }
 
 async function main(argv) {
@@ -70,6 +97,37 @@ async function main(argv) {
     output(await registerExtension(await loadRun(values[1]), values[2] ?? "."));
     return;
   }
+  // Memory is managed by the owner here; the only agent path is the repository-scoped `remember` tool.
+  if (command === "memory") {
+    const key = await repoKey(path.resolve(option(args, "--repo", ".")));
+    const scope = args.includes("--global") ? "global" : key;
+    if (values[0] === "list") output({ repoKey: key, ...await loadMemory(homeDirectory(), key) });
+    else if (values[0] === "add") output(await addNote(homeDirectory(), scope, values.slice(1).join(" "), "owner"));
+    else if (values[0] === "rm") output(await removeNote(homeDirectory(), scope, values[1]));
+    else throw new Error("memory needs list, add or rm");
+    return;
+  }
+  if (command === "eval") {
+    // A home of its own: global memory and routing rules must not change the measurement.
+    const directory = path.join(homeDirectory(), "evals", new Date().toISOString().replace(/[:.]/g, "-"));
+    const tasks = option(args, "--task")?.split(",").filter(Boolean);
+    let report;
+    if (args.includes("--live")) {
+      const provider = option(args, "--provider");
+      assertProvider(provider);
+      const maxTokens = count(args, "--max-tokens");
+      if (!maxTokens) throw new Error("A live evaluation needs a total token cap: --max-tokens N");
+      report = await evaluate({ home: directory, provider, mode: option(args, "--mode", "recover"), repeat: count(args, "--repeat") ?? 1, maxTokens, tasks });
+      if (report.aborted) process.exitCode = 1;
+    } else {
+      report = await checkCorpus({ home: directory, tasks });
+      if (!report.ok) process.exitCode = 1;
+    }
+    await mkdir(directory, { recursive: true });
+    await writeFile(path.join(directory, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
+    output({ ...report, report: path.join(directory, "report.json") });
+    return;
+  }
   const run = await loadRun(values[0]);
   // Approvals come only from a human typing a single `tool` command; `run` (the agent loop) never gets any.
   const context = {
@@ -79,7 +137,16 @@ async function main(argv) {
   const tools = new ToolRunner(run, context);
   if (command === "switch") output(await switchProvider(run, values[1]));
   else if (command === "tool") output(await tools.invoke(values[1], JSON.parse(values[2] ?? "{}"), { operationId: option(args, "--operation-id") }));
-  else if (command === "run") output(await runAgent(run, tools, values.slice(1).join(" "), { maxSteps: Number(option(args, "--max-steps", 20)) }));
+  else if (command === "run") {
+    const result = await runAgent(run, tools, values.slice(1).join(" "), {
+      maxSteps: Number(option(args, "--max-steps", 20)),
+      maxTokens: count(args, "--max-tokens"),
+      maxSeconds: count(args, "--max-seconds"),
+      verify: verification(args),
+    });
+    output(result);
+    if (result.stopped) process.exitCode = 1;
+  }
   else if (command === "status") output({ ...await observableState(run), context: contextUsage(await run.log.read()) });
   else if (command === "history") output(await tools.invoke("history", { limit: Number(option(args, "--limit", 50)) }));
   else if (command === "rollback") output({ checkpoint: await rollback(run, values[1]) });

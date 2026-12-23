@@ -71,8 +71,17 @@ test("Codex adapter constrains the SDK thread and requests structured output", a
     threadSource: "everdawn",
   });
   assert.equal(calls.run.prompt, "portable state");
-  assert.deepEqual(calls.run.options.outputSchema.required, ["kind", "id", "tool", "args", "summary"]);
-  assert.deepEqual(calls.run.options.outputSchema.properties.kind.enum, ["tool", "final"]);
+  assert.deepEqual(calls.run.options.outputSchema.required, ["kind", "id", "tool", "args", "steps", "verdict", "defects", "summary"]);
+  assert.deepEqual(calls.run.options.outputSchema.properties.kind.enum, ["tool", "plan", "final"]);
+  // Every tool a profile can allow must be expressible, or Codex silently cannot use it.
+  const { PROFILES } = await import("../src/policy.js");
+  const tools = calls.run.options.outputSchema.properties.tool.enum;
+  for (const tool of PROFILES.test) if (tool !== "history") assert.ok(tools.includes(tool), `${tool} missing from the Codex schema`);
+  const shapes = calls.run.options.outputSchema.properties.args.anyOf.filter((item) => item.type === "object").map((item) => Object.keys(item.properties));
+  assert.equal(new Set(shapes.map(([first]) => first)).size, shapes.length, "strict anyOf needs distinct first keys");
+  for (const args of [["path", "recursive"], ["query", "path"], ["path", "start", "end"], ["path", "old", "new"], ["path", "content", "createOnly"], ["from", "to"], ["command", "network"], ["reason"], ["text"], ["server", "method", "tool", "arguments"]]) {
+    assert.ok(shapes.some((keys) => keys.length === args.length && args.every((arg) => keys.includes(arg))), `no shape for ${args}`);
+  }
 });
 
 test("Claude adapter disables tools and accepts a successful SDK result", async () => {

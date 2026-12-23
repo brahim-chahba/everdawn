@@ -43,6 +43,7 @@ export async function loadRun(id, home = homeDirectory()) {
   const metadata = JSON.parse(await readFile(path.join(directory, "run.json"), "utf8"));
   return {
     ...metadata,
+    home,
     directory,
     workspace: path.join(directory, "workspace"),
     log: new EventLog(path.join(directory, "events.jsonl")),
@@ -54,6 +55,8 @@ export async function createRun(source, profile, provider, home = homeDirectory(
   assertProvider(provider);
   const sourceRoot = await git(source, ["rev-parse", "--show-toplevel"]);
   const baseHead = await git(sourceRoot, ["rev-parse", "HEAD"]);
+  // Fixed from the owner's repository now: the workspace's .git is reachable from the sandbox later.
+  const repoKey = (await git(sourceRoot, ["rev-list", "--max-parents=0", "HEAD"])).split("\n").filter(Boolean).sort()[0];
   const id = runId();
   const directory = path.join(home, "runs", id);
   const workspace = path.join(directory, "workspace");
@@ -62,7 +65,7 @@ export async function createRun(source, profile, provider, home = homeDirectory(
   if (clone.code !== 0) throw new Error(clone.stderr.trim() || "git clone failed");
   await git(workspace, ["config", "user.name", "Everdawn"]);
   await git(workspace, ["config", "user.email", "everdawn@local"]);
-  await writeFile(path.join(directory, "run.json"), `${JSON.stringify({ id, source: sourceRoot, profile, baseHead }, null, 2)}\n`, { mode: 0o600 });
+  await writeFile(path.join(directory, "run.json"), `${JSON.stringify({ id, source: sourceRoot, profile, baseHead, repoKey }, null, 2)}\n`, { mode: 0o600 });
   const run = await loadRun(id, home);
   await run.log.append("run.created", { id, source: sourceRoot, profile, provider, baseHead });
   await checkpoint(run, "baseline");

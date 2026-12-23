@@ -36,13 +36,35 @@ Every run works on its own git clone under `.everdawn/runs/<id>/`; your reposito
 | Command | Purpose |
 |---|---|
 | `create <repo> [--profile …] [--provider …]` | New run on a private clone |
-| `run <id> <task> [--max-steps N]` | Autonomous agent loop |
+| `run <id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]` | Autonomous agent loop, stopped at its limits |
+| `run … --verify '["npm","test"]' [--verify-provider …] [--no-review]` | Same, but finished work must pass your tests and an independent review |
+| `eval`, `eval --live --provider … --max-tokens N [--mode …] [--repeat N]` | Check the evaluation tasks; measure an agent on them |
 | `tool <id> <tool> '<json>' [--approve-network] [--approve action,…]` | One manual, human-approved tool call |
 | `status`, `history`, `switch`, `rollback`, `runs` | Inspect and control runs |
 | `health <provider>` | Live provider check |
 | `extension digest <dir>`, `extension add <id> <dir>` | Pin and register an extension |
+| `memory list`, `memory add <text> [--global]`, `memory rm <note-id> [--global]` | See and manage memory (current repo, or `--repo path`) |
 
 Providers: `codex` and `claude` use their official SDKs; `cloud` uses an OpenAI-compatible Responses API (`EVERDAWN_CLOUD_API_KEY` or `OPENAI_API_KEY`, `EVERDAWN_CLOUD_MODEL`, optional `EVERDAWN_CLOUD_BASE_URL`); `local` uses an OpenAI-compatible Chat Completions endpoint (`EVERDAWN_LOCAL_BASE_URL`, `EVERDAWN_LOCAL_MODEL`).
+
+Context budget: each prompt is fitted to a per-provider token budget (32k for `codex`, `claude` and `cloud`; 8k for `local`); set `EVERDAWN_<PROVIDER>_CONTEXT_TOKENS` to change it. The latest tool result and the diff are kept, and older events are summarised to one line each.
+
+Memory: notes persist across runs in two scopes, global (yours, for preferences) and per repository (keyed by its root commit, so every clone shares them). The agent can only save repository notes, through the `remember` tool (edit profiles and up, at most 500 characters, refused if it looks like a secret, 50 notes per scope). Notes reach the model fenced with the run's nonce: owner notes first, agent notes marked untrusted, and none of them can change policy.
+
+Routing (optional): put rules in `.everdawn/routing.json`. Each phase maps to one provider, and each failure category maps to an ordered list of fallback providers; there is no scoring. The phase comes from the agent's plan: `plan` until one exists, `implement` while steps are open, `verify` when all are done. On a configured failure (`quota`, `network`, `logged-out`, `configuration`, `invalid-response`, `provider`) the run switches through a checkpoint and retries the same step, and a provider that failed is not routed to again in that run. Every choice is logged as `routing.decision` with its rule.
+
+```json
+{ "phases": { "plan": "claude", "implement": "codex", "verify": "claude" },
+  "fallback": { "quota": ["claude", "cloud"], "network": ["local"] } }
+```
+
+Self-correction: a failed or denied tool call is reported back to the agent. Two denials, or the same failure three times, stop the run; a broken sandbox or event log stops it at once.
+
+Verification: with `--verify`, your command runs first, sandboxed and offline, on a clean copy of the finished work. If it passes, a reviewer with fresh context and read-only tools accepts the change or lists defects. Rejected work goes back for at most two repairs, then the run reports `verified: false` and exits with code 1. Ignored files such as `node_modules` are not in the copy, so the command must work without them.
+
+Limits: the token limit is checked before each model call, so the call already in flight can overshoot it. The time limit also cuts off the call in flight, and every call times out after 300 seconds (`EVERDAWN_PROVIDER_TIMEOUT_SECONDS`). Real usage is recorded when the provider returns it, otherwise it is estimated and marked.
+
+Evaluation: `everdawn eval` proves that each task in `evals/corpus.js` fails as given and passes with its reference solution, without a model. `--live` measures an agent with hidden acceptance checks and **spends tokens**, so it needs a total cap. Modes: `baseline` (first error ends the run), `recover`, `verified`.
 
 ## Security model
 
