@@ -12,7 +12,7 @@ import { callProvider } from "../src/providers.js";
 import { phaseOf } from "../src/routing.js";
 import { compareReports, interval, scorecard } from "../src/scorecard.js";
 import { ToolRunner } from "../src/tools.js";
-import { snapshot } from "../src/verify.js";
+import { snapshot } from "../src/roles.js";
 import { checkpoint, createRun } from "../src/workspace.js";
 import { CORPUS } from "../evals/corpus.js";
 import { HARD } from "../evals/hard.js";
@@ -350,7 +350,7 @@ sandboxTest("eval checks every review verdict against the truth", async () => {
   assert.deepEqual(await attempt([final(), write("w", good), final()], [reject("still wrong"), accept]), { ...none, caughtDefects: 1, approvedCorrect: 1, solvedAfterRepair: 1 });
   assert.deepEqual(await attempt([final()], [accept]), { ...none, missedDefects: 1 });
   assert.deepEqual(await attempt([write("w", good), final(), final()], [reject("imagined"), accept]), { ...none, falseAlarms: 1, approvedCorrect: 1, solvedAfterRepair: 1 });
-  await assert.rejects(evaluate({ home, provider: "local", verifyProvider: "groq", mode: "recover", maxTokens: 1 }), /needs --mode verified/);
+  await assert.rejects(evaluate({ home, provider: "local", verifyProvider: "groq", mode: "recover", maxTokens: 1 }), /needs --mode verified or team/);
 });
 
 sandboxTest("a stopped evaluation resumes with only the missing attempts, on the same code", async () => {
