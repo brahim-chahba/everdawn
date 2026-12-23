@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { CORPUS } from "../evals/corpus.js";
+import { HARD } from "../evals/hard.js";
 import { createBudget, runAgent, tokensUsed } from "./agent.js";
 import { ToolRunner } from "./tools.js";
 import { snapshot } from "./verify.js";
@@ -15,6 +16,7 @@ export const MODES = Object.freeze({
   recover: {},
   verified: { verify: { review: true } },
 });
+const SETS = { core: CORPUS, hard: HARD };
 const MAX_SKIPS = 3;
 const PROVIDER_DOWN = new Set(["configuration", "logged-out", "quota"]);
 
@@ -46,7 +48,7 @@ async function accepted(run, task) {
     const nonce = randomBytes(16).toString("hex");
     const script = path.join(copy.workspace, ".everdawn-accept.cjs");
     await rm(script, { recursive: true, force: true }); // never write through a planted symlink
-    await writeFile(script, `const assert = require("node:assert/strict"); const fs = require("node:fs");\n${task.accept}\nconsole.log("${nonce}");\n`, { flag: "wx" });
+    await writeFile(script, `const assert = require("node:assert/strict"); const fs = require("node:fs");\n(async () => {\n${task.accept}\nconsole.log("${nonce}");\n})();\n`, { flag: "wx" });
     const result = await new ToolRunner({ ...run, workspace: copy.workspace }).exec({ command: ["node", ".everdawn-accept.cjs"] });
     if (result.stopReason === "sandbox-error") throw new Error(`Evaluation needs a working sandbox: ${result.stderr.trim()}`);
     return result.code === 0 && result.stdout.includes(nonce);
@@ -55,17 +57,20 @@ async function accepted(run, task) {
   }
 }
 
-function select(ids) {
-  const tasks = ids?.length ? CORPUS.filter((task) => ids.includes(task.id)) : CORPUS;
-  const unknown = (ids ?? []).filter((id) => !CORPUS.some((task) => task.id === id));
+// Named tasks may come from any set; otherwise the whole set runs.
+function select(ids, set = "core") {
+  if (!Object.hasOwn(SETS, set)) throw new Error(`Unknown eval set: ${set}`);
+  const all = Object.values(SETS).flat();
+  const tasks = ids?.length ? all.filter((task) => ids.includes(task.id)) : SETS[set];
+  const unknown = (ids ?? []).filter((id) => !all.some((task) => task.id === id));
   if (unknown.length) throw new Error(`Unknown eval task: ${unknown.join(", ")}`);
   return tasks;
 }
 
 // No model involved: every task must fail as given and pass with its reference solution.
-export async function checkCorpus({ home, tasks }) {
+export async function checkCorpus({ home, tasks, set }) {
   const results = [];
-  for (const task of select(tasks)) {
+  for (const task of select(tasks, set)) {
     const run = await taskRun(task, "local", home);
     const before = await accepted(run, task);
     await writeFiles(run.workspace, task.solution);
@@ -74,7 +79,7 @@ export async function checkCorpus({ home, tasks }) {
   return { kind: "corpus-check", ok: results.every((item) => item.ok), results };
 }
 
-export async function evaluate({ home, provider, mode = "recover", repeat = 1, maxTokens, maxSteps = 20, tasks, providerCall, retryDelayMs }) {
+export async function evaluate({ home, provider, mode = "recover", repeat = 1, maxTokens, maxSteps = 20, tasks, set, providerCall, retryDelayMs }) {
   if (!MODES[mode]) throw new Error(`Unknown eval mode: ${mode}`);
   if (!Number.isInteger(repeat) || repeat < 1) throw new Error("--repeat must be a positive whole number");
   if (!(maxTokens > 0)) throw new Error("A live evaluation needs a total token cap: --max-tokens N");
@@ -83,7 +88,7 @@ export async function evaluate({ home, provider, mode = "recover", repeat = 1, m
   const skipped = [];
   let skipsInARow = 0;
   let aborted;
-  const selected = select(tasks);
+  const selected = select(tasks, set);
   outer: for (let round = 1; round <= repeat; round += 1) {
     for (const task of selected) {
       const run = await taskRun(task, provider, home);

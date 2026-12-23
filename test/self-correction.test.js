@@ -14,6 +14,7 @@ import { ToolRunner } from "../src/tools.js";
 import { snapshot } from "../src/verify.js";
 import { checkpoint, createRun } from "../src/workspace.js";
 import { CORPUS } from "../evals/corpus.js";
+import { HARD } from "../evals/hard.js";
 
 const sandboxTest = process.env.EVERDAWN_SKIP_SANDBOX ? test.skip : test;
 const cli = fileURLToPath(new URL("../src/cli.js", import.meta.url));
@@ -263,9 +264,11 @@ sandboxTest("the owner's test command decides before any reviewer is asked", asy
 
 sandboxTest("eval: every corpus task fails as given and passes when solved", async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), "everdawn-corpus-"));
-  const report = await checkCorpus({ home });
-  assert.equal(report.results.length, CORPUS.length);
-  assert.deepEqual(report.results.filter((item) => !item.ok), []);
+  for (const [set, tasks] of [["core", CORPUS], ["hard", HARD]]) {
+    const report = await checkCorpus({ home, set });
+    assert.deepEqual(report.results, tasks.map(({ id }) => ({ id, ok: true })));
+  }
+  await assert.rejects(checkCorpus({ home, set: "nope" }), /Unknown eval set/);
 });
 
 sandboxTest("eval scores results by hidden acceptance, not by the agent's claim", async () => {

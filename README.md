@@ -38,7 +38,7 @@ Every run works on its own git clone under `.everdawn/runs/<id>/`; your reposito
 | `create <repo> [--profile …] [--provider …]` | New run on a private clone |
 | `run <id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]` | Autonomous agent loop, stopped at its limits |
 | `run … --verify '["npm","test"]' [--verify-provider …] [--no-review]` | Same, but finished work must pass your tests and an independent review |
-| `eval`, `eval --live --provider … --max-tokens N [--mode …] [--repeat N]` | Check the evaluation tasks; measure an agent on them |
+| `eval`, `eval --live --provider … --max-tokens N [--mode …] [--repeat N] [--set core|hard]` | Check the evaluation tasks; measure an agent on them |
 | `tool <id> <tool> '<json>' [--approve-network] [--approve action,…]` | One manual, human-approved tool call |
 | `status`, `history`, `switch`, `rollback`, `runs` | Inspect and control runs |
 | `health <provider>` | Live provider check |
@@ -64,7 +64,7 @@ Verification: with `--verify`, your command runs first, sandboxed and offline, o
 
 Limits: the token limit is checked before each model call, so the call already in flight can overshoot it. The time limit also cuts off the call in flight, and every call times out after 300 seconds (`EVERDAWN_PROVIDER_TIMEOUT_SECONDS`). Real usage is recorded when the provider returns it, otherwise it is estimated and marked.
 
-Evaluation: `everdawn eval` proves that each task in `evals/corpus.js` fails as given and passes with its reference solution, without a model. `--live` measures an agent with hidden acceptance checks and **spends tokens**, so it needs a total cap. Modes: `baseline` (first error ends the run), `recover`, `verified`.
+Evaluation: `everdawn eval` proves that each task in `evals/corpus.js` (`--set hard`: `evals/hard.js`) fails as given and passes with its reference solution, without a model. `--live` measures an agent with hidden acceptance checks and **spends tokens**, so it needs a total cap. Modes: `baseline` (first error ends the run), `recover`, `verified`.
 
 ## Security model
 

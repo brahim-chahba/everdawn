@@ -60,7 +60,7 @@ function output(value) {
 }
 
 function usage() {
-  return `Everdawn\n\nCommands:\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider codex|claude|cloud|local]\n  health <provider> [--workspace path]\n  run <run-id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]\n      [--verify '["npm","test"]' [--verify-provider name] [--no-review]]\n  switch <run-id> <provider>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network] [--approve action,...]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n  extension digest <dir>\n  extension add <run-id> <dir>\n  memory list [--repo path]\n  memory add <text> [--global] [--repo path]\n  memory rm <note-id> [--global] [--repo path]\n  eval [--task id,...]                       check the corpus, no model\n  eval --live --provider name --max-tokens N [--mode baseline|recover|verified] [--repeat N] [--task id,...]\n`;
+  return `Everdawn\n\nCommands:\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider codex|claude|cloud|local]\n  health <provider> [--workspace path]\n  run <run-id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]\n      [--verify '["npm","test"]' [--verify-provider name] [--no-review]]\n  switch <run-id> <provider>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network] [--approve action,...]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n  extension digest <dir>\n  extension add <run-id> <dir>\n  memory list [--repo path]\n  memory add <text> [--global] [--repo path]\n  memory rm <note-id> [--global] [--repo path]\n  eval [--set core|hard] [--task id,...]     check the tasks, no model\n  eval --live --provider name --max-tokens N [--mode baseline|recover|verified] [--repeat N] [--set core|hard] [--task id,...]\n`;
 }
 
 async function main(argv) {
@@ -111,16 +111,17 @@ async function main(argv) {
     // A home of its own: global memory and routing rules must not change the measurement.
     const directory = path.join(homeDirectory(), "evals", new Date().toISOString().replace(/[:.]/g, "-"));
     const tasks = option(args, "--task")?.split(",").filter(Boolean);
+    const set = option(args, "--set", "core");
     let report;
     if (args.includes("--live")) {
       const provider = option(args, "--provider");
       assertProvider(provider);
       const maxTokens = count(args, "--max-tokens");
       if (!maxTokens) throw new Error("A live evaluation needs a total token cap: --max-tokens N");
-      report = await evaluate({ home: directory, provider, mode: option(args, "--mode", "recover"), repeat: count(args, "--repeat") ?? 1, maxTokens, tasks });
+      report = await evaluate({ home: directory, provider, mode: option(args, "--mode", "recover"), repeat: count(args, "--repeat") ?? 1, maxTokens, tasks, set });
       if (report.aborted) process.exitCode = 1;
     } else {
-      report = await checkCorpus({ home: directory, tasks });
+      report = await checkCorpus({ home: directory, tasks, set });
       if (!report.ok) process.exitCode = 1;
     }
     await mkdir(directory, { recursive: true });
