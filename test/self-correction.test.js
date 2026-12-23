@@ -387,8 +387,10 @@ test("the reviewer evaluation counts caught and missed bugs and false alarms", a
   const run = (reply) => evaluateReviewer({ home, provider: "local", maxTokens: 1e6, tasks: ["hard-cache-contract"], providerCall: async () => JSON.stringify(reply) });
   const lenient = await run(accept);
   assert.deepEqual([lenient.judged, lenient.caughtDefects, lenient.missedDefects, lenient.approvedCorrect, lenient.falseAlarms], [3, 0, 2, 1, 0]);
-  const harsh = await run(reject("no"));
-  assert.deepEqual([harsh.caughtDefects, harsh.missedDefects, harsh.approvedCorrect, harsh.falseAlarms], [2, 0, 0, 1]);
+  const harsh = await run(reject("looks wrong"));
+  assert.deepEqual([harsh.caughtDefects, harsh.rejectedForAnotherReason, harsh.approvedCorrect, harsh.falseAlarms], [0, 2, 0, 1]);
+  const sharp = await run(reject("src/cache.js: expired entries stay until after a live one is evicted"));
+  assert.deepEqual([sharp.caughtDefects, sharp.missedDefects], [1, 1], "only the bug that was named counts");
   await assert.rejects(evaluateReviewer({ home, provider: "local" }), /token cap/);
 });
 

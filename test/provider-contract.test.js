@@ -269,7 +269,11 @@ test("groq adapter asks for JSON from the chosen model", async () => {
       await callProvider("groq", "state", "/unused");
     });
     assert.deepEqual(fake.requests.map(({ body }) => body.model), ["qwen/qwen3.8-27b", "openai/gpt-oss-120b"]);
-    assert.deepEqual(fake.requests[0].body.response_format, { type: "json_object" });
+    const { strict, schema } = fake.requests[0].body.response_format.json_schema;
+    assert.equal(strict, true);
+    assert.deepEqual(schema.properties.args.type, ["object", "null"]);
+    assert.ok(Object.values(schema.properties.args.properties).every(({ type }) => type.includes("null")));
+    assert.deepEqual(schema.properties.args.required, Object.keys(schema.properties.args.properties));
     assert.equal(fake.requests[0].headers.authorization, "Bearer test-key");
     assert.deepEqual(usage, [{ inputTokens: 3, outputTokens: 2 }]);
   } finally {

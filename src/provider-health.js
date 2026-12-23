@@ -22,7 +22,7 @@ export function classifyProviderFailure(error) {
       || /network|fetch failed|connection error|timed? out|dns|socket/.test(message)) {
     return "network";
   }
-  if (error instanceof SyntaxError || /json decision|json_validate_failed|failed to (?:generate|validate) json|invalid provider decision|returned no result|empty response/.test(message)) {
+  if (error instanceof SyntaxError || /json decision|json_validate_failed|failed to (?:generate|validate) json|model called a tool|output that could not be parsed|invalid provider decision|returned no result|empty response/.test(message)) {
     return "invalid-response";
   }
   return "provider";

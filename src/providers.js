@@ -51,6 +51,16 @@ const DECISION_SCHEMA = {
   additionalProperties: false,
 };
 
+// Groq refuses `anyOf` variants that share a key, so there one object holds every field, unused ones null.
+const nullable = ({ type, ...rest }) => ({ type: [].concat(type, "null").filter((item, index, all) => all.indexOf(item) === index), ...rest });
+const FLAT_DECISION_SCHEMA = {
+  ...DECISION_SCHEMA,
+  properties: {
+    ...DECISION_SCHEMA.properties,
+    args: nullable(shape(Object.fromEntries(ARG_SHAPES.flatMap((item) => Object.entries(item.properties)).map(([key, value]) => [key, nullable(value)])))),
+  },
+};
+
 // A provider is written "name" or "name:model", for example "claude:claude-sonnet-5-5". The whole text is
 // what runs, logs and routing rules store. Without a model, EVERDAWN_<NAME>_MODEL or the default applies.
 export function parseProvider(spec) {
@@ -159,7 +169,7 @@ async function groq(prompt, _workspace, _loadSdk, onUsage, signal, model = proce
   const response = await client.chat.completions.create({
     model,
     messages: [{ role: "user", content: prompt }],
-    response_format: { type: "json_object" },
+    response_format: { type: "json_schema", json_schema: { name: "decision", strict: true, schema: FLAT_DECISION_SCHEMA } },
   }, { signal });
   report(onUsage, response.usage?.prompt_tokens, response.usage?.completion_tokens);
   return response.choices[0]?.message?.content ?? "";

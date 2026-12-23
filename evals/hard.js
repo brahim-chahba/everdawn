@@ -15,6 +15,7 @@ splitAmount(cents, weights) returns one whole number of cents per weight, in the
 - Each part is proportional to its weight, rounded down. The cents left over go one each to the parts with the largest fractions cut off; on a tie the earlier part wins.
 - A negative amount is a refund: its split is the exact mirror image of the split of the positive amount.
 - A part is never -0.
+- Weights are whole numbers or simple fractions such as 0.5, and small enough that no calculation overflows.
 - Throw a RangeError when cents is not a safe integer, when weights is empty, when a weight is negative or not a finite number, or when all weights are zero.
 `,
       "src/split.js": raw`exports.splitAmount = (cents, weights) => {
@@ -44,8 +45,9 @@ assert.deepStrictEqual(invoiceShares({ cents: 100, people: [{ name: "a", weight:
   const amount = Math.abs(cents);
   const exact = weights.map((weight) => (amount * weight) / total);
   const parts = exact.map(Math.floor);
+  const cut = weights.map((weight) => (amount * weight) % total); // compared as remainders: fractions would be rounded
   const left = amount - parts.reduce((sum, part) => sum + part, 0);
-  const order = exact.map((value, index) => ({ index, cut: value - parts[index] })).sort((a, b) => b.cut - a.cut || a.index - b.index);
+  const order = cut.map((value, index) => ({ index, cut: value })).sort((a, b) => b.cut - a.cut || a.index - b.index);
   for (const { index } of order.slice(0, left)) parts[index] += 1;
   return parts.map((part) => (cents < 0 && part !== 0 ? -part : part));
 };
@@ -250,7 +252,7 @@ assert.deepEqual(out.status, { bad: "failed", mid: "skipped", leaf: "skipped", o
 log = []; await assert.rejects(async () => runJobs({ a: job("a"), b: job("b", ["ghost"]) }, { concurrency: 1 }), /ghost/); await assert.rejects(async () => runJobs({ a: job("a"), b: job("b", ["c"]), c: job("c", ["b"]) }, { concurrency: 1 }), /cycle/i); await assert.rejects(async () => runJobs({ a: job("a"), s: job("s", ["s"]) }, { concurrency: 1 }), /cycle/i); assert.deepEqual(log, []);
 assert.deepEqual(await runJobs({}, { concurrency: 1 }), { status: {}, results: {}, errors: {} });`,
     solution: {
-      "src/jobs.js": raw`exports.runJobs = async (jobs, { concurrency }) => {
+      "src/jobs.js": raw`exports.runJobs = async (jobs, { concurrency = Infinity } = {}) => {
   const names = Object.keys(jobs);
   const deps = (name) => jobs[name].deps ?? [];
   for (const name of names) for (const dep of deps(name)) if (!names.includes(dep)) throw new Error("Unknown dependency: " + dep);
@@ -331,7 +333,7 @@ assert.equal(shouldLog({ logLevel: "warn" }, "info"), false); assert.equal(shoul
   }
   return file;
 };
-exports.loadConfig = (input, env) => {
+exports.loadConfig = (input, env = {}) => {
   const copy = structuredClone(input);
   const version = copy.version ?? 1;
   if (version !== 1 && version !== 2) throw new Error("Unknown configuration version: " + version);
@@ -471,7 +473,8 @@ const { compare } = require("../src/version.js");
 const ordered = [
   ["1.0.9", "1.0.10"], ["1.9.0", "1.10.0"], ["9.0.0", "10.0.0"], ["1.9.9", "2.0.0"],
   ["1.0.0-rc", "1.0.0"], ["1.0.0-2", "1.0.0-10"], ["1.0.0-99", "1.0.0-a"], ["1.0.0-alpha", "1.0.0-beta"],
-  ["1.0.0-abc", "1.0.0-b"], ["1.0.0-a", "1.0.0-a.1"],
+  ["1.0.0-abc", "1.0.0-b"], ["1.0.0-a", "1.0.0-a.1"], ["1.0.0-a.1", "1.0.0-a.2"], ["1.0.0-2", "1.0.0-1a"],
+  ["1.0.0", "1.0.1-a"], ["1.0.0-z", "1.0.1-a"], ["1.2.9", "1.3.0"], ["1.9.9-z", "2.0.0-a"],
 ];
 for (const [low, high] of ordered) {
   assert.strictEqual(compare(low, high), -1, low + " < " + high);
@@ -525,7 +528,7 @@ h = createHistory(0, { limit: 5 }); h.push(1); h.undo(); h.batch(() => {}); h.ba
 h = createHistory(0, { limit: 5 }); h.batch(() => { h.push(1); try { h.batch(() => { h.push(2); throw boom; }); } catch {} assert.equal(h.current(), 1); assert.throws(() => h.undo()); assert.throws(() => h.redo()); h.push(3); }); assert.equal(h.current(), 3); assert.equal(h.undo(), true); assert.equal(h.current(), 0); assert.equal(h.undo(), false);
 h.redo(); h.push(9); assert.equal(h.undo(), true); assert.equal(h.current(), 3);`,
     solution: {
-      "src/history.js": raw`exports.createHistory = (initial, { limit }) => {
+      "src/history.js": raw`exports.createHistory = (initial, { limit = Infinity } = {}) => {
   const past = [];
   let future = [];
   let state = initial;
@@ -572,47 +575,48 @@ h.redo(); h.push(9); assert.equal(h.undo(), true); assert.equal(h.current(), 3);
   },
 ];
 
-// Reference solutions with one realistic mistake each. They test the reviewer: it should reject every
+// Reference solutions with one realistic mistake each. `names` recognises a defect report about that
+// mistake, so a rejection for some other reason does not count as catching it. They test the reviewer: it should reject every
 // one of them and accept the solution itself. The hidden check must fail for each.
 const FLAWS = {
   "hard-split-invoice": [
-    { bug: "a tie gives the cent to the later part", file: "src/split.js", from: "a.index - b.index", to: "b.index - a.index" },
-    { bug: "a zero part of a refund is -0", file: "src/split.js", from: "cents < 0 && part !== 0 ? -part", to: "cents < 0 ? -part" },
+    { bug: "a tie gives the cent to the later part", names: /\btie|earlier (part|index)|b\.index/i, file: "src/split.js", from: "a.index - b.index", to: "b.index - a.index" },
+    { bug: "a zero part of a refund is -0", names: /-0\b|negative zero/i, file: "src/split.js", from: "cents < 0 && part !== 0 ? -part", to: "cents < 0 ? -part" },
   ],
   "hard-cache-contract": [
-    { bug: "an entry is still live at exactly ttl", file: "src/cache.js", from: "now() - entry.at >= ttl", to: "now() - entry.at > ttl" },
-    { bug: "a live entry is evicted before expired ones", file: "src/cache.js", from: "      prune();\n      entries.delete(key);\n      if", to: "      entries.delete(key);\n      if" },
+    { bug: "an entry is still live at exactly ttl", names: /exactly|> ttl|>=/i, file: "src/cache.js", from: "now() - entry.at >= ttl", to: "now() - entry.at > ttl" },
+    { bug: "a live entry is evicted before expired ones", names: /expired/i, file: "src/cache.js", from: "      prune();\n      entries.delete(key);\n      if", to: "      entries.delete(key);\n      if" },
   ],
   "hard-csv": [
-    { bug: "errors after a multi-line field name the wrong line", file: "src/csv.js", from: "        if (text[at] === \"\\n\") line += 1;\n", to: "" },
-    { bug: "a field with CR is not quoted", file: "src/csv.js", from: "/[\",\\r\\n]/", to: "/[\",\\n]/" },
+    { bug: "errors after a multi-line field name the wrong line", names: /\bline\b.*(inside|within|embedded|quoted)|(inside|within|embedded|quoted).*\bline\b/is, file: "src/csv.js", from: "        if (text[at] === \"\\n\") line += 1;\n", to: "" },
+    { bug: "a field with CR is not quoted", names: /\bCR\b|carriage|\\r/, file: "src/csv.js", from: "/[\",\\r\\n]/", to: "/[\",\\n]/" },
   ],
   "hard-job-runner": [
-    { bug: "a ready job waits for unrelated ones", file: "src/jobs.js", from: "Promise.race", to: "Promise.all" },
-    { bug: "indirect dependents get no status", file: "src/jobs.js", from: "[\"failed\", \"skipped\"].includes(status[dep])", to: "status[dep] === \"failed\"" },
+    { bug: "a ready job waits for unrelated ones", names: /Promise\.all|slowest|batch|unrelated|every (currently )?running/i, file: "src/jobs.js", from: "Promise.race", to: "Promise.all" },
+    { bug: "indirect dependents get no status", names: /transitiv|indirect|skipped/i, file: "src/jobs.js", from: "[\"failed\", \"skipped\"].includes(status[dep])", to: "status[dep] === \"failed\"" },
   ],
   "hard-config-upgrade": [
-    { bug: "APP_PORT 80.5 is accepted", file: "src/config.js", from: "!/^\\d+$/.test(env.APP_PORT) || ", to: "" },
-    { bug: "the result shares objects with the file", file: "src/config.js", from: "structuredClone(input)", to: "input" },
+    { bug: "APP_PORT 80.5 is accepted", names: /NaN|fraction|integer|whole|80\.5|non-numeric/i, file: "src/config.js", from: "!/^\\d+$/.test(env.APP_PORT) || ", to: "" },
+    { bug: "the result shares objects with the file", names: /\bshare|mutat|alias|same (object|reference)|clone|copy/i, file: "src/config.js", from: "structuredClone(input)", to: "input" },
   ],
   "hard-shared-state": [
-    { bug: "the caller's rows are reordered", file: "src/report.js", from: "[...rows]", to: "rows" },
-    { bug: "a partial format loses the other defaults", file: "src/options.js", from: "{ ...defaults.format, ...options.format }", to: "options.format ?? defaults.format" },
+    { bug: "the caller's rows are reordered", names: /mutat|in[- ]place|reorder|modif(y|ies).*(rows|argument)|caller/i, file: "src/report.js", from: "[...rows]", to: "rows" },
+    { bug: "a partial format loses the other defaults", names: /merg|partial|decimals|one by one/i, file: "src/options.js", from: "{ ...defaults.format, ...options.format }", to: "options.format ?? defaults.format" },
   ],
   "hard-write-tests": [
-    { bug: "numeric pre-release order is untested", file: "test/version.test.js", from: "[\"1.0.0-2\", \"1.0.0-10\"], ", to: "" },
-    { bug: "build metadata is untested", file: "test/version.test.js", from: ", [\"1.0.0+x\", \"1.0.0+y\"], [\"1.0.0-a+x\", \"1.0.0-a\"], [\"1.0.0+a-b\", \"1.0.0\"]", to: "" },
+    { bug: "numeric pre-release order is untested", names: /numeric/i, file: "test/version.test.js", from: "[\"1.0.0-2\", \"1.0.0-10\"], ", to: "" },
+    { bug: "build metadata is untested", names: /build|metadata|"\+"|'\+'|`\+`|after \+/i, file: "test/version.test.js", from: ", [\"1.0.0+x\", \"1.0.0+y\"], [\"1.0.0-a+x\", \"1.0.0-a\"], [\"1.0.0+a-b\", \"1.0.0\"]", to: "" },
   ],
   "hard-undo-history": [
-    { bug: "a batch without effect adds a step", file: "src/history.js", from: "depth === 1 && state !== before", to: "depth === 1" },
-    { bug: "pushing the current state adds a step", file: "src/history.js", from: "      if (next === state) return;\n", to: "" },
+    { bug: "a batch without effect adds a step", names: /batch/i, file: "src/history.js", from: "depth === 1 && state !== before", to: "depth === 1" },
+    { bug: "pushing the current state adds a step", names: /push/i, file: "src/history.js", from: "      if (next === state) return;\n", to: "" },
   ],
 };
 
 export const HARD = TASKS.map((task) => ({
   ...task,
-  flawed: FLAWS[task.id].map(({ bug, file, from, to }) => {
+  flawed: FLAWS[task.id].map(({ bug, names, file, from, to }) => {
     if (task.solution[file].split(from).length !== 2) throw new Error(`Flaw does not apply: ${task.id}: ${bug}`);
-    return { bug, files: { ...task.solution, [file]: task.solution[file].replace(from, () => to) } };
+    return { bug, names, files: { ...task.solution, [file]: task.solution[file].replace(from, () => to) } };
   }),
 }));

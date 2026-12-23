@@ -122,14 +122,15 @@ export async function evaluateReviewer({ home, provider, repeat = 1, maxTokens, 
       const label = { id: task.id, round, run: run.id, bug: change.bug ?? null };
       const { verdict, defects, error, stopped } = await verifyRun(run, task.task, { review: true }, { runAgent, provider, providerCall, budget });
       if (verdict === "error") unjudged.push({ ...label, error: error ?? stopped });
-      else results.push({ ...label, verdict, right: (verdict === "accept") === !change.bug, defects });
+      else results.push({ ...label, verdict, right: change.bug ? verdict === "reject" && defects.some((defect) => change.names.test(defect)) : verdict === "accept", defects });
     }
   }));
   const count = (flawed, right) => results.filter((item) => Boolean(item.bug) === flawed && item.right === right).length;
+  const wrongReason = results.filter((item) => item.bug && !item.right && item.verdict === "reject").length;
   const [caught, missed, approved, falseAlarms] = [count(true, true), count(true, false), count(false, true), count(false, false)];
   return {
     kind: "reviewer-evaluation", provider, code: await codeVersion(), planned, judged: results.length,
-    caughtDefects: caught, missedDefects: missed, catchRate95: interval(caught, caught + missed),
+    caughtDefects: caught, missedDefects: missed, rejectedForAnotherReason: wrongReason, catchRate95: interval(caught, caught + missed),
     approvedCorrect: approved, falseAlarms, falseAlarmRate95: interval(falseAlarms, approved + falseAlarms),
     tokens: budget.spent, ...(unjudged.length ? { unjudged } : {}), results,
   };
