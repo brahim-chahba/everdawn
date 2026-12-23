@@ -15,6 +15,7 @@ export const MODES = Object.freeze({
   recover: {},
   verified: { verify: { review: true } },
 });
+const MAX_SKIPS = 3;
 const PROVIDER_DOWN = new Set(["configuration", "logged-out", "quota"]);
 
 async function writeFiles(root, files) {
@@ -73,13 +74,14 @@ export async function checkCorpus({ home, tasks }) {
   return { kind: "corpus-check", ok: results.every((item) => item.ok), results };
 }
 
-export async function evaluate({ home, provider, mode = "recover", repeat = 1, maxTokens, maxSteps = 20, tasks, providerCall }) {
+export async function evaluate({ home, provider, mode = "recover", repeat = 1, maxTokens, maxSteps = 20, tasks, providerCall, retryDelayMs }) {
   if (!MODES[mode]) throw new Error(`Unknown eval mode: ${mode}`);
   if (!Number.isInteger(repeat) || repeat < 1) throw new Error("--repeat must be a positive whole number");
   if (!(maxTokens > 0)) throw new Error("A live evaluation needs a total token cap: --max-tokens N");
   const budget = createBudget({ maxTokens });
   const results = [];
   const skipped = [];
+  let skipsInARow = 0;
   let aborted;
   const selected = select(tasks);
   outer: for (let round = 1; round <= repeat; round += 1) {
@@ -90,7 +92,7 @@ export async function evaluate({ home, provider, mode = "recover", repeat = 1, m
       let outcome;
       let error;
       try {
-        outcome = await runAgent(run, new ToolRunner(run), task.task, { ...MODES[mode], maxSteps, budget, providerCall });
+        outcome = await runAgent(run, new ToolRunner(run), task.task, { ...MODES[mode], maxSteps, budget, providerCall, retryDelayMs });
       } catch (failure) {
         error = failure.message;
       }
@@ -105,8 +107,12 @@ export async function evaluate({ home, provider, mode = "recover", repeat = 1, m
       const lastCall = events.findLast((event) => event.type.startsWith("provider.call."));
       if (error && lastCall?.type === "provider.call.failed" && lastCall.data.category === "network") {
         skipped.push({ id: task.id, round, run: run.id, error });
-        continue;
+        skipsInARow += 1;
+        if (skipsInARow < MAX_SKIPS) continue;
+        aborted = { reason: "provider unreachable", task: task.id, round };
+        break outer;
       }
+      skipsInARow = 0;
       results.push({
         id: task.id, round, run: run.id,
         success: await accepted(run, task),

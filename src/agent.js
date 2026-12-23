@@ -232,8 +232,12 @@ export async function runAgent(run, tools, task, options = {}) {
         if (Date.now() >= budget.deadline) return stop("time-limit", step);
         badCalls += 1;
         // The logged failure is part of the next prompt, so the model can correct a malformed reply.
-        if (options.recover !== false && RETRYABLE.has(failure.category) && badCalls < MAX_BAD_CALLS) continue;
-        throw error;
+        if (options.recover === false || !RETRYABLE.has(failure.category) || badCalls >= MAX_BAD_CALLS) throw error;
+        if (failure.category === "network") {
+          const wait = Math.min((options.retryDelayMs ?? 5_000) * badCalls ** 2, budget.deadline - Date.now());
+          await new Promise((resolve) => setTimeout(resolve, Math.max(0, wait)));
+        }
+        continue;
       }
       unavailable.add(provider);
       await route(fallback, { step, category: failure.category });

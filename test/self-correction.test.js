@@ -148,7 +148,7 @@ test("a hung provider call is aborted and retried; the time limit also cuts it o
   const { run } = await fixture();
   const signals = [];
   const hang = (_provider, _prompt, _workspace, _sdk, _onUsage, signal) => { signals.push(signal); return new Promise(() => {}); };
-  const result = await runAgent(run, new ToolRunner(run), "task", { callTimeoutMs: 30, providerCall: (...args) => (signals.length ? JSON.stringify(final("ok")) : hang(...args)) });
+  const result = await runAgent(run, new ToolRunner(run), "task", { callTimeoutMs: 30, retryDelayMs: 1, providerCall: (...args) => (signals.length ? JSON.stringify(final("ok")) : hang(...args)) });
   assert.equal(result.summary, "ok");
   assert.equal(signals[0].aborted, true);
   const [failure] = await types(run, "provider.call.failed");
@@ -160,8 +160,8 @@ test("a hung provider call is aborted and retried; the time limit also cuts it o
 
 test("eval skips, rather than scores, an attempt ended by the connection", async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), "everdawn-eval-"));
-  const report = await evaluate({ home, provider: "local", maxTokens: 1e6, tasks: [CORPUS[0].id], providerCall: async () => { throw new Error("fetch failed"); } });
-  assert.deepEqual([report.scored, report.skipped.length, report.aborted], [0, 1, undefined]);
+  const report = await evaluate({ home, provider: "local", maxTokens: 1e6, tasks: [CORPUS[0].id], repeat: 5, retryDelayMs: 1, providerCall: async () => { throw new Error("Connection error."); } });
+  assert.deepEqual([report.scored, report.skipped.length, report.aborted.reason], [0, 3, "provider unreachable"]);
 });
 
 test("adapters report real usage, counting Claude's cached tokens as input", async () => {

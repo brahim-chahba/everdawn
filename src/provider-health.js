@@ -19,7 +19,7 @@ export function classifyProviderFailure(error) {
     return "quota";
   }
   if (["ECONNREFUSED", "ECONNRESET", "ENETUNREACH", "EHOSTUNREACH", "ETIMEDOUT", "ENOTFOUND"].includes(code)
-      || /network|fetch failed|timed? out|dns|socket/.test(message)) {
+      || /network|fetch failed|connection error|timed? out|dns|socket/.test(message)) {
     return "network";
   }
   if (error instanceof SyntaxError || /json decision|invalid provider decision|returned no result|empty response/.test(message)) {
