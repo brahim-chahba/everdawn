@@ -38,6 +38,11 @@ SubQ (`subq-savant-1.4`), 2026-12-23, commit `b23b988`, 8 tasks × 3 rounds per 
 
 Codex, one round, older code, ended by the account's usage limit: baseline 3/8, recover 4/4, verified 4/4. Not a fair comparison: junk in file paths, probably caused by our output schema, ended all five failed baseline runs.
 
+## After the live evaluation
+
+- **Model selection:** `provider:model` works everywhere a provider does. New `groq` provider, live-checked with three models and once as reviewer of SubQ's work. The Codex and Claude model options are covered by contract tests only.
+- **Evaluation flow:** a scorecard per stage, review verdicts checked against the hidden acceptance script, `--resume`, `eval compare`, and a hard task set (`--set hard`).
+
 ## Bugs
 
 - Fixed, found live: provider calls had no timeout (one Codex call hung for nine minutes); one malformed reply ended a run; "Connection error." was not recognised as a network failure.

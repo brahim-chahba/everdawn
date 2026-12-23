@@ -9,7 +9,7 @@ export function classifyProviderFailure(error) {
   const status = Number(error?.status ?? error?.statusCode);
   const code = String(error?.code ?? error?.cause?.code ?? "").toUpperCase();
 
-  if (code === "EVERDAWN_CONFIGURATION") {
+  if (code === "EVERDAWN_CONFIGURATION" || status === 404) { // 404: no such model or endpoint
     return "configuration";
   }
   if (status === 401 || status === 403 || /not logged in|login required|authentication|unauthorized|invalid api key|oauth/.test(message)) {
@@ -22,7 +22,7 @@ export function classifyProviderFailure(error) {
       || /network|fetch failed|connection error|timed? out|dns|socket/.test(message)) {
     return "network";
   }
-  if (error instanceof SyntaxError || /json decision|invalid provider decision|returned no result|empty response/.test(message)) {
+  if (error instanceof SyntaxError || /json decision|json_validate_failed|failed to (?:generate|validate) json|model called a tool|output that could not be parsed|invalid provider decision|returned no result|empty response/.test(message)) {
     return "invalid-response";
   }
   return "provider";
@@ -51,7 +51,7 @@ export async function checkProviderHealth(name, workspace = process.cwd(), optio
   try {
     const raw = await providerCall(
       name,
-      'Everdawn authenticated health check. Return exactly {"kind":"final","summary":"healthy"} with no markdown.',
+      'Everdawn authenticated health check. Return exactly the JSON object {"kind":"final","summary":"healthy"} with no markdown.',
       workspace,
       options.loadSdk,
     );

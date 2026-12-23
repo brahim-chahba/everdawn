@@ -35,7 +35,7 @@ async function reviewerRun(run, commit, provider) {
   const child = {
     id: path.basename(directory), home: run.home, directory, workspace,
     profile: run.profile, baseHead: run.baseHead, tools: REVIEW_TOOLS,
-    log: new EventLog(path.join(directory, "events.jsonl")),
+    log: new EventLog(path.join(directory, "events.jsonl"), { agent: "reviewer" }),
   };
   await child.log.append("run.created", { id: child.id, parent: run.id, profile: run.profile, provider, baseHead: run.baseHead });
   for (const extension of await registeredExtensions(run)) await child.log.append("extension.registered", extension);

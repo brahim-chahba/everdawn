@@ -1,6 +1,8 @@
 import path from "node:path";
 
-const PROVIDERS = new Set(["codex", "claude", "cloud", "local"]);
+const PROVIDERS = new Set(["codex", "claude", "cloud", "groq", "local"]);
+const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
+const GROQ_MODEL = "openai/gpt-oss-120b";
 const SUBQ_BASE_URL = "https://api.subq.ai/v1";
 const SUBQ_MODEL = "subq-savant-1.4";
 
@@ -49,8 +51,27 @@ const DECISION_SCHEMA = {
   additionalProperties: false,
 };
 
-export function assertProvider(name) {
-  if (!PROVIDERS.has(name)) throw new Error(`Unknown provider: ${name}`);
+// Groq refuses `anyOf` variants that share a key, so there one object holds every field, unused ones null.
+const nullable = ({ type, ...rest }) => ({ type: [].concat(type, "null").filter((item, index, all) => all.indexOf(item) === index), ...rest });
+const FLAT_DECISION_SCHEMA = {
+  ...DECISION_SCHEMA,
+  properties: {
+    ...DECISION_SCHEMA.properties,
+    args: nullable(shape(Object.fromEntries(ARG_SHAPES.flatMap((item) => Object.entries(item.properties)).map(([key, value]) => [key, nullable(value)])))),
+  },
+};
+
+// A provider is written "name" or "name:model", for example "claude:claude-sonnet-5-5". The whole text is
+// what runs, logs and routing rules store. Without a model, EVERDAWN_<NAME>_MODEL or the default applies.
+export function parseProvider(spec) {
+  const [, name, , model] = /^([a-z]+)(:(.*))?$/.exec(String(spec)) ?? [];
+  if (!PROVIDERS.has(name)) throw new Error(`Unknown provider: ${spec}`);
+  if (model !== undefined && !/^[A-Za-z0-9][\w./:@-]{0,127}$/.test(model)) throw new Error(`Invalid model name in provider: ${spec}`);
+  return { name, model };
+}
+
+export function assertProvider(spec) {
+  parseProvider(spec);
 }
 
 function configurationError(message) {
@@ -76,7 +97,7 @@ function report(onUsage, input, output) {
   if (Number.isFinite(input) && Number.isFinite(output)) onUsage({ inputTokens: input, outputTokens: output });
 }
 
-async function codex(prompt, workspace, loadSdk = () => import("@openai/codex-sdk"), onUsage, signal) {
+async function codex(prompt, workspace, loadSdk = () => import("@openai/codex-sdk"), onUsage, signal, model = process.env.EVERDAWN_CODEX_MODEL) {
   const { Codex } = await loadSdk();
   const client = new Codex({ env: externalAgentEnv("codex") });
   const thread = client.startThread({
@@ -86,13 +107,14 @@ async function codex(prompt, workspace, loadSdk = () => import("@openai/codex-sd
     webSearchMode: "disabled",
     approvalPolicy: "never",
     threadSource: "everdawn",
+    ...(model ? { model } : {}),
   });
   const turn = await thread.run(prompt, { outputSchema: DECISION_SCHEMA, ...(signal ? { signal } : {}) });
   report(onUsage, turn.usage?.input_tokens, turn.usage?.output_tokens); // input includes cached tokens
   return turn.finalResponse;
 }
 
-async function claude(prompt, workspace, loadSdk = () => import("@anthropic-ai/claude-agent-sdk"), onUsage, signal) {
+async function claude(prompt, workspace, loadSdk = () => import("@anthropic-ai/claude-agent-sdk"), onUsage, signal, model = process.env.EVERDAWN_CLAUDE_MODEL) {
   const { query } = await loadSdk();
   const abortController = new AbortController();
   signal?.addEventListener("abort", () => abortController.abort(), { once: true });
@@ -108,6 +130,7 @@ async function claude(prompt, workspace, loadSdk = () => import("@anthropic-ai/c
       permissionMode: "dontAsk",
       settingSources: [],
       maxTurns: 1,
+      ...(model ? { model } : {}),
       ...(signal ? { abortController } : {}),
     },
   })) {
@@ -122,11 +145,11 @@ async function claude(prompt, workspace, loadSdk = () => import("@anthropic-ai/c
   return result;
 }
 
-async function cloud(prompt, _workspace, _loadSdk, onUsage, signal) {
+async function cloud(prompt, _workspace, _loadSdk, onUsage, signal, chosen) {
   const subqKey = process.env.SUBQ_AI ?? process.env.SUBQ_API_KEY;
   const usesSubq = !process.env.EVERDAWN_CLOUD_API_KEY && Boolean(subqKey);
   const apiKey = process.env.EVERDAWN_CLOUD_API_KEY ?? subqKey ?? process.env.OPENAI_API_KEY;
-  const model = process.env.EVERDAWN_CLOUD_MODEL ?? (usesSubq ? SUBQ_MODEL : undefined);
+  const model = chosen ?? process.env.EVERDAWN_CLOUD_MODEL ?? (usesSubq ? SUBQ_MODEL : undefined);
   const baseURL = process.env.EVERDAWN_CLOUD_BASE_URL ?? (usesSubq ? SUBQ_BASE_URL : undefined);
   if (!apiKey) throw configurationError("A cloud API key is required");
   if (!model) throw configurationError("EVERDAWN_CLOUD_MODEL is required");
@@ -137,9 +160,24 @@ async function cloud(prompt, _workspace, _loadSdk, onUsage, signal) {
   return response.output_text;
 }
 
-async function local(prompt, _workspace, _loadSdk, onUsage, signal) {
+async function groq(prompt, _workspace, _loadSdk, onUsage, signal, model = process.env.EVERDAWN_GROQ_MODEL ?? GROQ_MODEL) {
+  const apiKey = process.env.GROQ_API_KEY;
+  if (!apiKey) throw configurationError("GROQ_API_KEY is required");
+  const { default: OpenAI } = await import("openai");
+  // Free accounts allow few tokens per minute; the client waits as long as the server asks between retries.
+  const client = new OpenAI({ apiKey, baseURL: process.env.EVERDAWN_GROQ_BASE_URL ?? GROQ_BASE_URL, maxRetries: 5 });
+  const response = await client.chat.completions.create({
+    model,
+    messages: [{ role: "user", content: prompt }],
+    response_format: { type: "json_schema", json_schema: { name: "decision", strict: true, schema: FLAT_DECISION_SCHEMA } },
+  }, { signal });
+  report(onUsage, response.usage?.prompt_tokens, response.usage?.completion_tokens);
+  return response.choices[0]?.message?.content ?? "";
+}
+
+async function local(prompt, _workspace, _loadSdk, onUsage, signal, chosen) {
   const baseURL = process.env.EVERDAWN_LOCAL_BASE_URL;
-  const model = process.env.EVERDAWN_LOCAL_MODEL;
+  const model = chosen ?? process.env.EVERDAWN_LOCAL_MODEL;
   if (!baseURL || !model) throw configurationError("EVERDAWN_LOCAL_BASE_URL and EVERDAWN_LOCAL_MODEL are required");
   const { default: OpenAI } = await import("openai");
   const client = new OpenAI({ baseURL, apiKey: process.env.EVERDAWN_LOCAL_API_KEY ?? "local" });
@@ -152,7 +190,7 @@ async function local(prompt, _workspace, _loadSdk, onUsage, signal) {
   return response.choices[0]?.message?.content ?? "";
 }
 
-export async function callProvider(name, prompt, workspace, loadSdk, onUsage = () => {}, signal) {
-  assertProvider(name);
-  return { codex, claude, cloud, local }[name](prompt, workspace, loadSdk, onUsage, signal);
+export async function callProvider(spec, prompt, workspace, loadSdk, onUsage = () => {}, signal) {
+  const { name, model } = parseProvider(spec);
+  return { codex, claude, cloud, groq, local }[name](prompt, workspace, loadSdk, onUsage, signal, model);
 }

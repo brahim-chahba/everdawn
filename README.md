@@ -38,16 +38,20 @@ Every run works on its own git clone under `.everdawn/runs/<id>/`; your reposito
 | `create <repo> [--profile …] [--provider …]` | New run on a private clone |
 | `run <id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]` | Autonomous agent loop, stopped at its limits |
 | `run … --verify '["npm","test"]' [--verify-provider …] [--no-review]` | Same, but finished work must pass your tests and an independent review |
-| `eval`, `eval --live --provider … --max-tokens N [--mode …] [--repeat N]` | Check the evaluation tasks; measure an agent on them |
+| `eval`, `eval --live --provider … --max-tokens N [--mode …] [--repeat N] [--set core|hard]` | Check the evaluation tasks; measure an agent on them |
+| `eval compare a.json b.json` | Compare two reports |
+| `eval review --provider … --max-tokens N` | Test whether a model catches known bugs as reviewer |
 | `tool <id> <tool> '<json>' [--approve-network] [--approve action,…]` | One manual, human-approved tool call |
 | `status`, `history`, `switch`, `rollback`, `runs` | Inspect and control runs |
 | `health <provider>` | Live provider check |
 | `extension digest <dir>`, `extension add <id> <dir>` | Pin and register an extension |
 | `memory list`, `memory add <text> [--global]`, `memory rm <note-id> [--global]` | See and manage memory (current repo, or `--repo path`) |
 
-Providers: `codex` and `claude` use their official SDKs; `cloud` uses an OpenAI-compatible Responses API (`EVERDAWN_CLOUD_API_KEY` or `OPENAI_API_KEY`, `EVERDAWN_CLOUD_MODEL`, optional `EVERDAWN_CLOUD_BASE_URL`); `local` uses an OpenAI-compatible Chat Completions endpoint (`EVERDAWN_LOCAL_BASE_URL`, `EVERDAWN_LOCAL_MODEL`).
+Providers: `codex` and `claude` use their official SDKs; `cloud` uses an OpenAI-compatible Responses API (`EVERDAWN_CLOUD_API_KEY` or `OPENAI_API_KEY`, `EVERDAWN_CLOUD_MODEL`, optional `EVERDAWN_CLOUD_BASE_URL`); `local` uses an OpenAI-compatible Chat Completions endpoint (`EVERDAWN_LOCAL_BASE_URL`, `EVERDAWN_LOCAL_MODEL`); `groq` uses Groq (`GROQ_API_KEY`, default model `openai/gpt-oss-120b`).
 
-Context budget: each prompt is fitted to a per-provider token budget (32k for `codex`, `claude` and `cloud`; 8k for `local`); set `EVERDAWN_<PROVIDER>_CONTEXT_TOKENS` to change it. The latest tool result and the diff are kept, and older events are summarised to one line each.
+Models: write `provider:model` anywhere a provider is accepted (`create`, `switch`, `health`, `--verify-provider`, `eval`, `routing.json`), for example `claude:claude-sonnet-5-5` or `groq:openai/gpt-oss-20b`. Without a model, `EVERDAWN_<PROVIDER>_MODEL` applies, then the provider's default.
+
+Context budget: each prompt is fitted to a per-provider token budget (32k for `codex`, `claude` and `cloud`; 8k for `local`; 5k for `groq`, whose free tier allows 8k a minute); set `EVERDAWN_<PROVIDER>_CONTEXT_TOKENS` to change it. The latest tool result and the diff are kept, and older events are summarised to one line each.
 
 Memory: notes persist across runs in two scopes, global (yours, for preferences) and per repository (keyed by its root commit, so every clone shares them). The agent can only save repository notes, through the `remember` tool (edit profiles and up, at most 500 characters, refused if it looks like a secret, 50 notes per scope). Notes reach the model fenced with the run's nonce: owner notes first, agent notes marked untrusted, and none of them can change policy.
 
@@ -64,7 +68,9 @@ Verification: with `--verify`, your command runs first, sandboxed and offline, o
 
 Limits: the token limit is checked before each model call, so the call already in flight can overshoot it. The time limit also cuts off the call in flight, and every call times out after 300 seconds (`EVERDAWN_PROVIDER_TIMEOUT_SECONDS`). Real usage is recorded when the provider returns it, otherwise it is estimated and marked.
 
-Evaluation: `everdawn eval` proves that each task in `evals/corpus.js` fails as given and passes with its reference solution, without a model. `--live` measures an agent with hidden acceptance checks and **spends tokens**, so it needs a total cap. Modes: `baseline` (first error ends the run), `recover`, `verified`.
+Evaluation: `everdawn eval` proves that each task in `evals/corpus.js` (`--set hard`: `evals/hard.js`) fails as given and passes with its reference solution, without a model. `--live` measures an agent with hidden acceptance checks and **spends tokens**, so it needs a total cap. Modes: `baseline` (first error ends the run), `recover`, `verified` (add `--verify-provider` to review with another model).
+
+Each report scores the stages separately: `answers` (hidden check, with a 95% interval), `completion` (including false claims of success), `selfCorrection` (attempts solved despite errors), `verification` (every review verdict checked against the truth: defects caught or missed, false alarms) and `performance` (tokens per solved task, steps, seconds). `--concurrency N` runs several attempts at once. A stopped evaluation continues with `eval --live --resume report.json --max-tokens N`, only on unchanged code. `eval compare a.json b.json` says whether a difference is reliable or could be luck.
 
 ## Security model
 
