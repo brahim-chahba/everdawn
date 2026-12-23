@@ -38,6 +38,7 @@ Each row maps a threat to its enforcement boundary and the executable check that
 | 22 | Agent uses error feedback to probe the policy | two denials per run stop it; integrity and sandbox errors are never fed back | `test/self-correction.test.js` *one denial is reported…*, *a broken sandbox ends the run…* | — | Covered (Stage 8) |
 | 23 | Reviewer is steered by repository text, or alters the work | tests decide first; reviewer works on a disposable copy with four read tools and no memory; an error is never acceptance | *a reviewer that breaks or tries to write never counts as acceptance* | a fooled reviewer can still accept bad work that passes the tests | Mitigated (Stage 8) |
 | 24 | Agent games the evaluation (early exit 0, planted link at the script path) | hidden script prints a random nonce after its last assertion; path removed and recreated exclusively | *eval scores results by hidden acceptance…*, *…never writes through a planted link* | solution code runs in the same process, so a hostile one could read the nonce | Mitigated (Stage 8) |
+| 25 | Parallel agents corrupt the event log, or two commands change one run at once | per-file queue and lock with a verifiable owner; one writer per run, refused at once | `test/concurrency.test.js` | a lock left by another host needs manual deletion | Covered (Stage 9) |
 
 ## Status
 

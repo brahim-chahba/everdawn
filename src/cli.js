@@ -3,6 +3,7 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { loadEnvFile } from "node:process";
 import { contextUsage, runAgent } from "./agent.js";
+import { withLock } from "./lock.js";
 import { extensionDigest, registerExtension } from "./extensions.js";
 import { addNote, loadMemory, removeNote, repoKey } from "./memory.js";
 import { checkCorpus, evaluate, evaluateReviewer } from "./eval.js";
@@ -153,6 +154,13 @@ async function main(argv) {
     approvals: command === "tool" ? (option(args, "--approve", "") ?? "").split(",").filter(Boolean) : [],
   };
   const tools = new ToolRunner(run, context);
+  // One writer per run: a second command that could change the workspace is refused at once, not queued.
+  const reading = ["status", "history"].includes(command) || (command === "tool" && ["list", "search", "read", "diff", "history"].includes(values[1]));
+  const act = () => runCommand(command, { run, tools, values, args });
+  await (reading ? act() : withLock(path.join(run.directory, "writer.lock"), act, { wait: 0, purpose: "This run" }));
+}
+
+async function runCommand(command, { run, tools, values, args }) {
   if (command === "switch") output(await switchProvider(run, values[1]));
   else if (command === "tool") output(await tools.invoke(values[1], JSON.parse(values[2] ?? "{}"), { operationId: option(args, "--operation-id") }));
   else if (command === "run") {
