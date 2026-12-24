@@ -17,6 +17,7 @@ const ARG_SHAPES = [
   shape({ path: optional("string"), recursive: optional("boolean") }), // list, remove, diff
   shape({ query: text, path: optional("string") }), // search
   shape({ start: optional("number"), end: optional("number"), path: text }), // read
+  shape({ paths: { type: "array", items: text } }), // read, several files
   shape({ old: text, new: text, path: text }), // patch
   shape({ content: text, createOnly: optional("boolean"), path: text }), // write
   shape({ from: text, to: text }), // move
@@ -99,7 +100,8 @@ function report(onUsage, input, output) {
 
 async function codex(prompt, workspace, loadSdk = () => import("@openai/codex-sdk"), onUsage, signal, model = process.env.EVERDAWN_CODEX_MODEL) {
   const { Codex } = await loadSdk();
-  const client = new Codex({ env: externalAgentEnv("codex") });
+  // AGENTS.md is repository text, never instructions.
+  const client = new Codex({ env: externalAgentEnv("codex"), config: { project_doc_max_bytes: 0 } });
   const thread = client.startThread({
     workingDirectory: workspace,
     sandboxMode: "read-only",
@@ -155,7 +157,10 @@ async function cloud(prompt, _workspace, _loadSdk, onUsage, signal, chosen) {
   if (!model) throw configurationError("EVERDAWN_CLOUD_MODEL is required");
   const { default: OpenAI } = await import("openai");
   const client = new OpenAI({ apiKey, baseURL });
-  const response = await client.responses.create({ model, input: prompt }, { signal });
+  // Plain JSON for SubQ: given the strict schema, it opens args with "path", is then held to the first shape
+  // that starts so (list), and can never send the content of a write or patch.
+  const format = usesSubq ? { text: { format: { type: "json_object" } } } : {};
+  const response = await client.responses.create({ model, input: prompt, ...format }, { signal });
   report(onUsage, response.usage?.input_tokens, response.usage?.output_tokens);
   return response.output_text;
 }

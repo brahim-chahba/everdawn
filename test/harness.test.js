@@ -452,3 +452,16 @@ sandboxTest("test output, final diff and complete action history remain observab
   assert.ok(history.events.some((event) => event.type === "tool.result" && event.data.tool === "test"));
   assert.ok(history.events.some((event) => event.type === "tool.result" && event.data.tool === "write"));
 });
+
+test("reading several files is one step, but each file is checked and logged on its own", async () => {
+  const { run } = await fixture();
+  const tools = new ToolRunner(run);
+  const result = await tools.invoke("read", { paths: ["hello.txt", "missing.txt", "hello.txt"] }, { operationId: "r" });
+  assert.deepEqual(result.files.map((file) => file.path), ["hello.txt", "hello.txt"]);
+  const events = await run.log.read();
+  assert.equal(events.filter((event) => event.type === "tool.result" && event.data.tool === "read").length, 2);
+  assert.equal(events.filter((event) => event.type === "tool.error").length, 1);
+  await assert.rejects(tools.invoke("read", { paths: ["../../run.json"] }), /escapes workspace/);
+  await assert.rejects(tools.invoke("read", { paths: [] }), /1 to 12 files/);
+  await assert.rejects(tools.invoke("read", { paths: "hello.txt" }), /1 to 12 files/);
+});

@@ -4,21 +4,23 @@ import os from "node:os";
 import path from "node:path";
 import { CORPUS } from "../evals/corpus.js";
 import { HARD } from "../evals/hard.js";
+import { LARGE } from "../evals/large.js";
 import { createBudget, runAgent, tokensUsed } from "./agent.js";
-import { EventLog } from "./event-log.js";
 import { interval, scorecard } from "./scorecard.js";
 import { ToolRunner } from "./tools.js";
-import { snapshot, verifyRun } from "./verify.js";
+import { roleLogs, snapshot } from "./roles.js";
+import { verifyRun } from "./verify.js";
 import { checkpoint, createRun, git } from "./workspace.js";
 
 // baseline = the agent before Stage 8 (first tool error ends the run); recover = errors are fed back;
-// verified = recover plus an independent review.
+// verified = recover plus an independent review; team = a planner, one writer, and a reviewer and a tester in parallel.
 export const MODES = Object.freeze({
   baseline: { recover: false },
   recover: {},
   verified: { verify: { review: true } },
+  team: { plan: {}, verify: { review: true, test: true } },
 });
-const SETS = { core: CORPUS, hard: HARD };
+const SETS = { core: CORPUS, hard: HARD, large: LARGE };
 const MAX_SKIPS = 3;
 const PROVIDER_DOWN = new Set(["configuration", "logged-out", "quota"]);
 
@@ -47,7 +49,8 @@ export async function codeVersion() {
   const hash = createHash("sha256");
   for (const folder of ["src", "evals"]) {
     const directory = path.join(import.meta.dirname, "..", folder);
-    for (const name of (await readdir(directory)).sort()) hash.update(name).update(await readFile(path.join(directory, name)));
+    const entries = (await readdir(directory, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile());
+    for (const file of entries.map((entry) => path.join(entry.parentPath, entry.name)).sort()) hash.update(path.relative(directory, file)).update(await readFile(file));
   }
   return hash.digest("hex").slice(0, 12);
 }
@@ -67,12 +70,6 @@ async function accepted(run, task, commit) {
   } finally {
     await rm(copy.directory, { recursive: true, force: true });
   }
-}
-
-// The reviewer keeps its own log; its calls are part of the attempt's cost.
-async function reviewerEvents(run, verdicts) {
-  const logs = verdicts.filter((item) => item.reviewer).map((item) => new EventLog(path.join(run.directory, "children", item.reviewer, "events.jsonl")).read());
-  return (await Promise.all(logs)).flat();
 }
 
 // Named tasks may come from any set; otherwise the whole set runs.
@@ -102,8 +99,9 @@ export async function checkCorpus({ home, tasks, set }) {
   return { kind: "corpus-check", ok: results.every((item) => item.ok), results };
 }
 
-// Tests the reviewer alone: it judges each reference solution and each version with a known mistake.
-export async function evaluateReviewer({ home, provider, repeat = 1, maxTokens, tasks, set = "hard", concurrency = 1, providerCall }) {
+// Tests one checker alone, the reviewer or the tester: it judges each reference solution and each version with a known mistake.
+export async function evaluateReviewer({ home, provider, repeat = 1, maxTokens, tasks, set = "hard", role = "reviewer", concurrency = 1, providerCall }) {
+  if (!["reviewer", "tester"].includes(role)) throw new Error(`Unknown checker: ${role}`);
   if (!(maxTokens > 0)) throw new Error("A live evaluation needs a total token cap: --max-tokens N");
   const selected = select(tasks, set).filter((task) => task.flawed);
   const budget = createBudget({ maxTokens });
@@ -120,7 +118,7 @@ export async function evaluateReviewer({ home, provider, repeat = 1, maxTokens, 
       const run = await taskRun(task, provider, home);
       await writeFiles(run.workspace, change.files);
       const label = { id: task.id, round, run: run.id, bug: change.bug ?? null };
-      const { verdict, defects, error, stopped } = await verifyRun(run, task.task, { review: true }, { runAgent, provider, providerCall, budget });
+      const { verdict, defects, error, stopped } = await verifyRun(run, task.task, { review: role === "reviewer", test: role === "tester" }, { runAgent, provider, providerCall, budget });
       if (verdict === "error") unjudged.push({ ...label, error: error ?? stopped });
       else results.push({ ...label, verdict, right: change.bug ? verdict === "reject" && defects.some((defect) => change.names.test(defect)) : verdict === "accept", defects });
     }
@@ -129,20 +127,21 @@ export async function evaluateReviewer({ home, provider, repeat = 1, maxTokens, 
   const wrongReason = results.filter((item) => item.bug && !item.right && item.verdict === "reject").length;
   const [caught, missed, approved, falseAlarms] = [count(true, true), count(true, false), count(false, true), count(false, false)];
   return {
-    kind: "reviewer-evaluation", provider, code: await codeVersion(), planned, judged: results.length,
+    kind: "reviewer-evaluation", role, set, provider, code: await codeVersion(), planned, judged: results.length,
     caughtDefects: caught, missedDefects: missed, rejectedForAnotherReason: wrongReason, catchRate95: interval(caught, caught + missed),
     approvedCorrect: approved, falseAlarms, falseAlarmRate95: interval(falseAlarms, approved + falseAlarms),
     tokens: budget.spent, ...(unjudged.length ? { unjudged } : {}), results,
   };
 }
 
-export async function evaluate({ home, provider, mode = "recover", repeat = 1, maxTokens, maxSteps = 20, tasks, set, verifyProvider, resume, concurrency = 1, providerCall, retryDelayMs }) {
+export async function evaluate({ home, provider, mode = "recover", repeat = 1, maxTokens, maxSteps = 20, tasks, set, verifyProvider, resume, concurrency = 1, providerCall, retryDelayMs, save }) {
   if (!MODES[mode]) throw new Error(`Unknown eval mode: ${mode}`);
   if (!Number.isInteger(repeat) || repeat < 1) throw new Error("--repeat must be a positive whole number");
   if (!(maxTokens > 0)) throw new Error("A live evaluation needs a total token cap: --max-tokens N");
-  if (verifyProvider && !MODES[mode].verify) throw new Error("--verify-provider needs --mode verified");
+  if (verifyProvider && !MODES[mode].verify) throw new Error("--verify-provider needs --mode verified or team");
   const settings = { ...MODES[mode], ...(verifyProvider ? { verify: { ...MODES[mode].verify, provider: verifyProvider } } : {}) };
   const code = await codeVersion();
+  if (resume && resume.kind !== "evaluation") throw new Error("Cannot resume: this is not the report of a live evaluation");
   if (resume && resume.code !== code) throw new Error("Cannot resume: the code or the tasks changed since that report");
   const budget = createBudget({ maxTokens });
   const results = [...(resume?.results ?? [])];
@@ -161,22 +160,30 @@ export async function evaluate({ home, provider, mode = "recover", repeat = 1, m
     let outcome;
     let error;
     try {
-      outcome = await runAgent(run, new ToolRunner(run), task.task, { ...settings, maxSteps, budget, providerCall, retryDelayMs });
+      outcome = await runAgent(run, new ToolRunner(run), task.task, { ...settings, maxSteps: task.maxSteps ?? maxSteps, budget, providerCall, retryDelayMs });
     } catch (failure) {
       error = failure.message;
     }
     const seconds = Math.round((Date.now() - startedAt) / 1000);
     const events = await run.log.read();
-    const down = events.find((event) => event.type === "provider.call.failed" && PROVIDER_DOWN.has(event.data.category));
+    // Helpers keep their own logs; their calls are part of the attempt's cost and of what can go wrong.
+    const helpers = await roleLogs(run);
+    const everything = [...events, ...helpers.flatMap((helper) => helper.events)];
+    const down = everything.find((event) => event.type === "provider.call.failed" && PROVIDER_DOWN.has(event.data.category));
     // The environment ran out, not the agent: such an attempt is never scored as a failure.
     if (down || outcome?.stopped === "token-limit") {
       aborted ??= { reason: down ? `provider ${down.data.category}` : "token cap reached", task: task.id, round };
       return;
     }
     // Nor is an attempt that a dead connection or a hung call ended.
-    const lastCall = events.findLast((event) => event.type.startsWith("provider.call."));
-    if (error && lastCall?.type === "provider.call.failed" && lastCall.data.category === "network") {
-      skipped.push({ id: task.id, round, run: run.id, error });
+    const failedChecks = (events.findLast((event) => event.type === "verification.completed")?.data.reports ?? []).filter((report) => report.verdict === "error").map((report) => report.child);
+    const ending = error ? [events] : helpers.filter((helper) => failedChecks.includes(helper.id)).map((helper) => helper.events);
+    const dropped = ending.some((log) => {
+      const last = log.findLast((event) => event.type.startsWith("provider.call."));
+      return last?.type === "provider.call.failed" && ["network", "busy"].includes(last.data.category);
+    });
+    if (dropped && (error || outcome.stopped === "verification-error")) {
+      skipped.push({ id: task.id, round, run: run.id, error: error ?? outcome.error });
       skipsInARow += 1;
       if (skipsInARow >= MAX_SKIPS) aborted ??= { reason: "provider unreachable", task: task.id, round };
       return;
@@ -185,9 +192,9 @@ export async function evaluate({ home, provider, mode = "recover", repeat = 1, m
     const verdicts = events.filter((event) => event.type === "verification.completed").map((event) => event.data);
     const reviews = [];
     for (const data of verdicts.filter((item) => item.verdict !== "error")) {
-      reviews.push({ verdict: data.verdict, correct: await accepted(run, task, data.commit) });
+      reviews.push({ verdict: data.verdict, correct: await accepted(run, task, data.commit), by: Object.fromEntries((data.reports ?? []).map((report) => [report.role, report.verdict])) });
     }
-    const usage = tokensUsed([...events, ...await reviewerEvents(run, verdicts)]);
+    const usage = tokensUsed(everything);
     results.push({
       id: task.id, round, run: run.id,
       success: await accepted(run, task),
@@ -201,21 +208,26 @@ export async function evaluate({ home, provider, mode = "recover", repeat = 1, m
       rejections: reviews.filter((item) => item.verdict === "reject").length,
       reviews,
       seconds,
+      planned: events.some((event) => event.type === "plan.updated" && event.data.planner),
       ...(outcome?.stopped ? { stopped: outcome.stopped } : {}),
       ...(error ? { error } : {}),
     });
   };
-  // Attempts are independent runs, so several may go at once; they share the token cap.
-  await Promise.all(Array.from({ length: concurrency }, async () => {
-    while (!aborted && pending.length > 0) await attempt(pending.shift());
-  }));
   const order = (item) => item.round * selected.length + selected.findIndex((task) => task.id === item.id);
-  results.sort((x, y) => order(x) - order(y));
-  return {
+  const report = () => ({
     kind: "evaluation", provider, mode, ...(verifyProvider ? { verifyProvider } : {}), code,
     tasks: selected.map((task) => task.id), repeat, planned: repeat * selected.length,
     complete: results.length === repeat * selected.length,
     ...scorecard(results), denials: results.reduce((sum, item) => sum + item.denials, 0),
-    ...(aborted ? { aborted } : {}), ...(skipped.length ? { skipped } : {}), results,
-  };
+    ...(aborted ? { aborted } : {}), ...(skipped.length ? { skipped } : {}), results: [...results].sort((x, y) => order(x) - order(y)),
+  });
+  // Attempts are independent runs, so several may go at once; they share the token cap. The report is
+  // saved after each one, so an interrupted evaluation can be resumed.
+  await Promise.all(Array.from({ length: concurrency }, async () => {
+    while (!aborted && pending.length > 0) {
+      await attempt(pending.shift());
+      save?.(report());
+    }
+  }));
+  return report();
 }

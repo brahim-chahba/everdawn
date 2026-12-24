@@ -1,0 +1,1 @@
+Add support for several currencies to this shop, as described in docs/currencies.md. Follow docs/conventions.md; docs/orders.md still applies. Update the existing tests where the documents change behaviour.

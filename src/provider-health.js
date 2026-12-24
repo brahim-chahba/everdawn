@@ -4,6 +4,16 @@ function messageOf(error) {
   return error instanceof Error ? error.message : String(error);
 }
 
+const MAX_BUSY_MS = 60_000;
+
+// How long a provider asks to wait, if that is short: too many calls at once, not an empty account.
+export function busyWaitMs(error) {
+  const [, minutes = 0, amount, unit] = /try again in (?:(\d+)m(?!s))?([\d.]+)(ms|s)\b/i.exec(messageOf(error)) ?? [];
+  if (amount === undefined) return null;
+  const wait = Number(minutes) * 60_000 + Number(amount) * (unit.toLowerCase() === "ms" ? 1 : 1000);
+  return wait <= MAX_BUSY_MS ? wait : null;
+}
+
 export function classifyProviderFailure(error) {
   const message = messageOf(error).toLowerCase();
   const status = Number(error?.status ?? error?.statusCode);
@@ -15,6 +25,7 @@ export function classifyProviderFailure(error) {
   if (status === 401 || status === 403 || /not logged in|login required|authentication|unauthorized|invalid api key|oauth/.test(message)) {
     return "logged-out";
   }
+  if (status === 429 && busyWaitMs(error) !== null) return "busy";
   if (status === 429 || /quota|usage limit|rate limit|credits|billing|exhausted/.test(message)) {
     return "quota";
   }

@@ -7,7 +7,7 @@ import { assertProvider } from "./providers.js";
 //   "fallback": { "quota": ["cloud", "claude"], "network": ["local"] } }
 // No scoring: a phase maps to one provider, a failure category to an ordered list.
 const PHASES = new Set(["plan", "implement", "verify"]);
-const CATEGORIES = new Set(["configuration", "logged-out", "quota", "network", "invalid-response", "provider"]);
+const CATEGORIES = new Set(["configuration", "logged-out", "quota", "busy", "network", "invalid-response", "provider"]);
 
 export async function loadRouting(home) {
   let config;

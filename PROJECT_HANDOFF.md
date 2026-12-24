@@ -1,7 +1,7 @@
 ## Active pre-alignment
 
-- **Agent/status:** Claude Code — HANDED OFF (2026-12-23). Next agent may take the baton by rewriting this entry.
-- **Result:** Stage 8 Self-correction built on `feat/self-correction`: tool errors as observations, token/time limits, `run --verify`, `everdawn eval`. Also fixes the Codex schema, which blocked `plan`, `remember` and `mcp`. See `Everdawn-vault/Stages/08 - Self-correction.md`.
-- **Verified:** `npm test` = 87/87 with the real sandbox; CI mode 70 pass / 17 skip. No live provider run.
-- **Scope:** one PR to `main`, after the remaining Stage 7 PRs (`feat/context-budget`, then `feat/memory`).
-- **Checkpoint:** Stage 8 beat the baseline live on SubQ (14/24 to 23/24). Next: confirm the new Codex schema live, add harder evaluation tasks, then Stage 9. `EventLog.append` has no lock: add one before any parallel agents. Stage 4 (Ollama) still open. Graphify stale since Stage 7.
+- **Agent/status:** Claude Code — HANDED OFF (2026-12-24). Next agent may take the baton by rewriting this entry.
+- **Result:** Stage 9 pipeline built on `feat/agent-pipeline` (PR #22): `run --team`, `eval --mode team`, `--set large`. See `Everdawn-vault/Stages/09 - Multi-agent.md`.
+- **Verified:** `npm test` = 121/121 with the real sandbox. Live on SubQ: no benefit over one agent shown; the comparison is incomplete.
+- **Scope:** PR #22 to `main`. Demo: `demo/README.md`.
+- **Checkpoint:** Haiku as reviewer found real bugs in both failed template solutions; the tester mostly missed them. From start to finish the reviewer caught 4 of 4 wrong versions and all were repaired. Next, finish the template and calendar tasks for all setups. Needs SubQ credit (about $13 of $15 used at list price); Codex is at its limit until 27 Dec 2026. Stage 4 (Ollama) still open. Graphify stale since Stage 7.

@@ -12,10 +12,11 @@ import { callProvider } from "../src/providers.js";
 import { phaseOf } from "../src/routing.js";
 import { compareReports, interval, scorecard } from "../src/scorecard.js";
 import { ToolRunner } from "../src/tools.js";
-import { snapshot } from "../src/verify.js";
+import { snapshot } from "../src/roles.js";
 import { checkpoint, createRun } from "../src/workspace.js";
 import { CORPUS } from "../evals/corpus.js";
 import { HARD } from "../evals/hard.js";
+import { LARGE } from "../evals/large.js";
 
 const sandboxTest = process.env.EVERDAWN_SKIP_SANDBOX ? test.skip : test;
 const cli = fileURLToPath(new URL("../src/cli.js", import.meta.url));
@@ -38,15 +39,26 @@ const accept = { kind: "final", verdict: "accept", defects: [], summary: "good" 
 const reject = (...defects) => ({ kind: "final", verdict: "reject", defects, summary: "bad" });
 const isReview = (prompt) => prompt.startsWith("You are an independent code reviewer");
 
+// A reviewer may only accept after reading something; scripts leave that step to this helper.
+const opened = new Set();
+async function readFirst(reply, workspace) {
+  if (reply.verdict !== "accept" || opened.has(workspace)) return null;
+  opened.add(workspace);
+  const [file] = (await readdir(workspace, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile() && !entry.parentPath.includes(".git"));
+  return tool("read-first", "read", { path: path.relative(workspace, path.join(file.parentPath, file.name)) });
+}
+
 // Separate scripts for the implementer and the reviewer; every prompt is kept.
 function scripted(implementer, reviewer = []) {
   const seen = { implementer: [], reviewer: [], providers: [] };
-  const providerCall = async (provider, prompt) => {
+  const providerCall = async (provider, prompt, workspace) => {
     const role = isReview(prompt) ? "reviewer" : "implementer";
     seen[role].push(prompt);
     seen.providers.push([role, provider]);
     const next = (role === "reviewer" ? reviewer : implementer)[seen[role].length - 1];
     assert.ok(next, `unexpected ${role} call`);
+    const read = role === "reviewer" && await readFirst(next, workspace);
+    if (read) { seen[role].pop(); return JSON.stringify(read); }
     return JSON.stringify(next);
   };
   return { seen, providerCall };
@@ -177,6 +189,43 @@ test("a hung provider call is aborted and retried; the time limit also cuts it o
   assert.equal(late.stopped, "time-limit");
 });
 
+test("a busy provider is waited for, without spending steps or tokens", async () => {
+  const { run } = await fixture();
+  let calls = 0;
+  const providerCall = async () => {
+    calls += 1;
+    if (calls <= 6) throw Object.assign(new Error("429 Rate limit reached on concurrent requests. Please try again in 5s."), { status: 429 });
+    return JSON.stringify(final("ok"));
+  };
+  const result = await runAgent(run, new ToolRunner(run), "task", { maxSteps: 1, retryDelayMs: 1, providerCall });
+  assert.deepEqual([result.summary, result.steps, calls], ["ok", 1, 7]);
+  assert.ok((await types(run, "provider.call.failed")).every((data) => data.category === "busy" && !data.usage));
+  const stuck = await fixture();
+  calls = -1e6;
+  await assert.rejects(runAgent(stuck.run, new ToolRunner(stuck.run), "task", { retryDelayMs: 1, providerCall }), /Rate limit/);
+});
+
+test("a lost connection gets more patience than a hung or malformed call", async () => {
+  for (const [message, expected] of [["Connection error.", 6], ["Request timed out", 3]]) {
+    const { run } = await fixture();
+    let calls = 0;
+    await assert.rejects(runAgent(run, new ToolRunner(run), "task", { retryDelayMs: 1, providerCall: async () => { calls += 1; throw new Error(message); } }));
+    assert.equal(calls, expected);
+  }
+});
+
+test("lost connections cost no step and do not use up the patience for malformed replies", async () => {
+  const { run } = await fixture();
+  const lost = () => { throw new Error("Connection error."); };
+  const replies = [lost, lost, lost, () => "not JSON", lost, () => '{"kind":"final","summary":"ok"}'];
+  const result = await runAgent(run, new ToolRunner(run), "task", { retryDelayMs: 0, maxSteps: 2, providerCall: async () => replies.shift()() });
+  assert.equal(result.summary, "ok");
+});
+
+test("eval resumes only the report of a live evaluation", async () => {
+  await assert.rejects(evaluate({ provider: "cloud", maxTokens: 1, resume: { kind: "reviewer-evaluation" } }), /not the report of a live evaluation/);
+});
+
 test("eval skips, rather than scores, an attempt ended by the connection", async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), "everdawn-eval-"));
   const report = await evaluate({ home, provider: "local", maxTokens: 1e6, tasks: [CORPUS[0].id], repeat: 5, retryDelayMs: 1, providerCall: async () => { throw new Error("Connection error."); } });
@@ -250,6 +299,9 @@ test("a reviewer that breaks or tries to write never counts as acceptance", asyn
   assert.equal(result.stopped, "verification-error");
   assert.equal(result.verified, false);
   assert.match(result.error, /not available to this role/);
+  const blind = await fixture();
+  const lazy = await runAgent(blind.run, new ToolRunner(blind.run), "task", { verify: { review: true }, providerCall: async (_provider, prompt) => JSON.stringify(isReview(prompt) ? accept : final()) });
+  assert.match(lazy.error, /must read/, "an approval without reading anything is no approval");
   assert.throws(() => validateVerdict({ verdict: null }), /accept or reject/);
   assert.throws(() => validateVerdict({ verdict: "reject", defects: [] }), /concrete defect/);
 });
@@ -282,7 +334,7 @@ sandboxTest("the owner's test command decides before any reviewer is asked", asy
 
 sandboxTest("eval: every corpus task fails as given and passes when solved", async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), "everdawn-corpus-"));
-  for (const [set, tasks] of [["core", CORPUS], ["hard", HARD]]) {
+  for (const [set, tasks] of [["core", CORPUS], ["hard", HARD], ["large", LARGE]]) {
     const report = await checkCorpus({ home, set });
     assert.deepEqual(report.results, tasks.map(({ id }) => ({ id, ok: true })));
   }
@@ -350,15 +402,17 @@ sandboxTest("eval checks every review verdict against the truth", async () => {
   assert.deepEqual(await attempt([final(), write("w", good), final()], [reject("still wrong"), accept]), { ...none, caughtDefects: 1, approvedCorrect: 1, solvedAfterRepair: 1 });
   assert.deepEqual(await attempt([final()], [accept]), { ...none, missedDefects: 1 });
   assert.deepEqual(await attempt([write("w", good), final(), final()], [reject("imagined"), accept]), { ...none, falseAlarms: 1, approvedCorrect: 1, solvedAfterRepair: 1 });
-  await assert.rejects(evaluate({ home, provider: "local", verifyProvider: "groq", mode: "recover", maxTokens: 1 }), /needs --mode verified/);
+  await assert.rejects(evaluate({ home, provider: "local", verifyProvider: "groq", mode: "recover", maxTokens: 1 }), /needs --mode verified or team/);
 });
 
 sandboxTest("a stopped evaluation resumes with only the missing attempts, on the same code", async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), "everdawn-eval-"));
   let calls = 0;
   const base = { home, provider: "local", tasks: [CORPUS[0].id], repeat: 2, maxTokens: 1e6 };
-  const first = await evaluate({ ...base, providerCall: async () => { calls += 1; if (calls > 1) throw Object.assign(new Error("usage limit"), { status: 429 }); return JSON.stringify(final()); } });
+  const saved = [];
+  const first = await evaluate({ ...base, save: (report) => saved.push(report), providerCall: async () => { calls += 1; if (calls > 1) throw Object.assign(new Error("usage limit"), { status: 429 }); return JSON.stringify(final()); } });
   assert.deepEqual([first.complete, first.answers.scored, first.aborted.round], [false, 1, 2]);
+  assert.deepEqual(saved.map((report) => report.results.length), [1, 1], "the report is saved after each attempt");
   let resumed = 0;
   const second = await evaluate({ ...base, resume: first, providerCall: async () => { resumed += 1; return JSON.stringify(final()); } });
   assert.deepEqual([second.complete, resumed, second.results.map((item) => item.round)], [true, 1, [1, 2]]);
@@ -384,7 +438,7 @@ sandboxTest("attempts can run at once and still share the token cap", async () =
 
 test("the reviewer evaluation counts caught and missed bugs and false alarms", async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), "everdawn-review-"));
-  const run = (reply) => evaluateReviewer({ home, provider: "local", maxTokens: 1e6, tasks: ["hard-cache-contract"], providerCall: async () => JSON.stringify(reply) });
+  const run = (reply) => evaluateReviewer({ home, provider: "local", maxTokens: 1e6, tasks: ["hard-cache-contract"], providerCall: async (_provider, _prompt, workspace) => JSON.stringify(await readFirst(reply, workspace) ?? reply) });
   const lenient = await run(accept);
   assert.deepEqual([lenient.judged, lenient.caughtDefects, lenient.missedDefects, lenient.approvedCorrect, lenient.falseAlarms], [3, 0, 2, 1, 0]);
   const harsh = await run(reject("looks wrong"));

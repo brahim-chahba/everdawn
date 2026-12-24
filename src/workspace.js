@@ -29,7 +29,10 @@ export function execute(command, args, options = {}) {
 const hostGitConfig = ["-c", "core.fsmonitor=false"];
 
 async function git(cwd, args, check = true) {
-  const result = await execute("git", [...hostGitConfig, ...args], { cwd });
+  // status and diff would enter a submodule and run the filters of its workspace-controlled config; no `-c` stops that.
+  const [command, ...rest] = args;
+  const safe = ["status", "diff"].includes(command) ? [command, "--ignore-submodules=dirty", ...rest] : args;
+  const result = await execute("git", [...hostGitConfig, ...safe], { cwd });
   if (check && result.code !== 0) throw new Error(result.stderr.trim() || `git ${args[0]} failed`);
   return result.stdout.trimEnd();
 }
@@ -119,7 +122,8 @@ export async function switchProvider(run, next) {
   assertProvider(next);
   const previous = await currentProvider(run);
   if (previous === next) return { from: previous, to: next, changed: false };
-  const checkpointId = await checkpoint(run, `before switch ${previous} -> ${next}`);
+  // A helper's copy is disposable, and a checkpoint would drop new files from the diff it judges.
+  const checkpointId = run.role ? undefined : await checkpoint(run, `before switch ${previous} -> ${next}`);
   await run.log.append("provider.switch", { from: previous, to: next, checkpoint: checkpointId });
   return { from: previous, to: next, checkpoint: checkpointId, changed: true };
 }

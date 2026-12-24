@@ -168,6 +168,14 @@ test("registered extensions narrow file tools to their declared scopes", async (
   assert.deepEqual(allowed.data.extensions, ["org.example.refactor"]);
 });
 
+test("a read of several files cannot reach a file outside an extension's scope", async () => {
+  const { root, run: everdawnRun } = await fixture();
+  await registerExtension(everdawnRun, await extension(root, "narrow", { capabilities: { ...manifest().capabilities, filesystem: { read: ["workspace/src/**"], write: ["workspace/src/**"] } } }));
+  const tools = new ToolRunner(everdawnRun);
+  await tools.invoke("write", { path: "src/new.js", content: "x\n" }, { operationId: "w" });
+  await assert.rejects(tools.invoke("read", { paths: ["src/new.js", "a.txt"] }), (error) => error.recovery === "denied" && /a\.txt is outside filesystem\.read/.test(error.message));
+});
+
 test("extension scopes only narrow the run profile, never widen it", async () => {
   const { root, run: everdawnRun } = await fixture("read-only");
   await registerExtension(everdawnRun, await extension(root, "refactor"));

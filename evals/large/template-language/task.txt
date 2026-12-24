@@ -1,0 +1,1 @@
+Implement the template language described in docs/language.md and docs/errors.md in src/. src/index.js must export render(template, data, options). Today it only replaces simple names. Do not change src/mail.js; it must keep working, and its output now follows docs/language.md too.

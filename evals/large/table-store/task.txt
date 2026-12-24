@@ -1,0 +1,1 @@
+Users report lost, changed and wrongly sorted records. The code in src/ deviates from docs/store.md in many places, in almost every file. Find and fix every deviation. Do not change the documents or the API.

@@ -10,6 +10,7 @@ import { checkpoint, currentProvider, execute, git } from "./workspace.js";
 
 const sandboxScript = fileURLToPath(new URL("./sandbox.sh", import.meta.url));
 const mutating = new Set(["patch", "write", "move", "remove", "exec", "test", "checkpoint", "mcp", "remember"]);
+const MAX_FILES = 12;
 const ignored = new Set([".git", "node_modules"]);
 
 async function safePath(root, relative, allowMissing = false) {
@@ -55,7 +56,25 @@ export class ToolRunner {
     this.context = context;
   }
 
+  // One step for the model, but every file passes the policy, extensions, hooks and log on its own.
+  async readMany(paths, operationId) {
+    if (!Array.isArray(paths) || paths.length === 0 || paths.length > MAX_FILES) throw await this.refuse("read", operationId, `paths must list 1 to ${MAX_FILES} files`);
+    const files = [];
+    let failure;
+    for (const file of paths) {
+      try {
+        files.push(await this.invoke("read", { path: file }, { operationId }));
+      } catch (error) {
+        if (error.recovery !== "failed") throw error;
+        failure = error; // logged; the other files are still read
+      }
+    }
+    if (files.length === 0) throw failure;
+    return { files };
+  }
+
   async invoke(tool, args = {}, call = {}) {
+    if (tool === "read" && args.paths !== undefined) return this.readMany(args.paths, call.operationId);
     const operationId = call.operationId;
     if (mutating.has(tool) && operationId) {
       const events = await this.run.log.read();

@@ -1,14 +1,16 @@
 #!/usr/bin/env node
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { loadEnvFile } from "node:process";
-import { contextUsage, runAgent } from "./agent.js";
+import { contextUsage, runAgent, tokensUsed } from "./agent.js";
 import { withLock } from "./lock.js";
 import { extensionDigest, registerExtension } from "./extensions.js";
 import { addNote, loadMemory, removeNote, repoKey } from "./memory.js";
 import { checkCorpus, evaluate, evaluateReviewer } from "./eval.js";
 import { checkProviderHealth } from "./provider-health.js";
 import { assertProvider } from "./providers.js";
+import { roleLogs } from "./roles.js";
 import { compareReports } from "./scorecard.js";
 import { ToolRunner } from "./tools.js";
 import { createRun, homeDirectory, loadRun, observableState, rollback, switchProvider } from "./workspace.js";
@@ -24,7 +26,7 @@ function option(args, name, fallback) {
   return index < 0 ? fallback : args[index + 1];
 }
 
-const flags = new Set(["--approve-network", "--global", "--live", "--no-review"]);
+const flags = new Set(["--approve-network", "--global", "--live", "--no-review", "--team"]);
 
 function positional(args) {
   const values = [];
@@ -43,18 +45,33 @@ function count(args, name) {
   return value;
 }
 
-// The owner's test command as a JSON array, so nothing is ever passed through a shell.
-function verification(args) {
-  if (!args.includes("--verify")) {
-    if (args.includes("--verify-provider") || args.includes("--no-review")) throw new Error("--verify-provider and --no-review need --verify");
-    return undefined;
-  }
+function providerOption(args, name) {
+  if (!args.includes(name)) return undefined;
+  const provider = option(args, name);
+  assertProvider(provider);
+  return provider;
+}
+
+// Which helpers work around the writer: --verify adds the owner's tests and a reviewer, --team adds a
+// planner, a reviewer and a tester.
+function helpers(args) {
+  const team = args.includes("--team");
+  if (!team && ["--plan-provider", "--test-provider"].some((name) => args.includes(name))) throw new Error("--plan-provider and --test-provider need --team");
+  if (team && args.includes("--no-review")) throw new Error("--team always reviews; leave out --no-review");
+  const [plan, review, test] = ["--plan-provider", "--verify-provider", "--test-provider"].map((name) => providerOption(args, name));
   let command;
-  try { command = JSON.parse(option(args, "--verify")); } catch { command = null; }
-  if (!Array.isArray(command) || command.length === 0 || command.some((part) => typeof part !== "string")) throw new Error(`--verify needs a JSON array such as '["npm","test"]'`);
-  const provider = option(args, "--verify-provider");
-  if (provider !== undefined) assertProvider(provider);
-  return { command, review: !args.includes("--no-review"), ...(provider ? { provider } : {}) };
+  if (args.includes("--verify")) {
+    // A JSON array, so nothing is ever passed through a shell.
+    try { command = JSON.parse(option(args, "--verify")); } catch { command = null; }
+    if (!Array.isArray(command) || command.length === 0 || command.some((part) => typeof part !== "string")) throw new Error(`--verify needs a JSON array such as '["npm","test"]'`);
+  } else if (!team) {
+    if (review || args.includes("--no-review")) throw new Error("--verify-provider and --no-review need --verify or --team");
+    return {};
+  }
+  return {
+    ...(team ? { plan: { provider: plan } } : {}),
+    verify: { command, review: !args.includes("--no-review"), test: team, provider: review, testProvider: test },
+  };
 }
 
 function output(value) {
@@ -62,7 +79,7 @@ function output(value) {
 }
 
 function usage() {
-  return `Everdawn\n\nCommands:\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider name[:model]]\n      names: codex, claude, cloud, groq, local; for example claude:claude-sonnet-5-5\n  health <provider[:model]> [--workspace path]\n  run <run-id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]\n      [--verify '["npm","test"]' [--verify-provider name[:model]] [--no-review]]\n  switch <run-id> <provider[:model]>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network] [--approve action,...]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n  extension digest <dir>\n  extension add <run-id> <dir>\n  memory list [--repo path]\n  memory add <text> [--global] [--repo path]\n  memory rm <note-id> [--global] [--repo path]\n  eval [--set core|hard] [--task id,...]     check the tasks, no model\n  eval --live --provider name[:model] --max-tokens N [--mode baseline|recover|verified] [--repeat N] [--set core|hard] [--task id,...] [--verify-provider name[:model]] [--concurrency N]\n  eval --live --resume report.json --max-tokens N    run only the attempts that are missing\n  eval review --provider name[:model] --max-tokens N [--repeat N] [--concurrency N]    can this model catch known bugs?\n  eval compare a.json b.json\n`;
+  return `Everdawn\n\nCommands:\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider name[:model]]\n      names: codex, claude, cloud, groq, local; for example claude:claude-sonnet-5-5\n  health <provider[:model]> [--workspace path]\n  run <run-id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]\n      [--verify '["npm","test"]' [--verify-provider name[:model]] [--no-review]]\n      [--team [--plan-provider …] [--verify-provider …] [--test-provider …]]    planner, one writer, reviewer and tester\n  switch <run-id> <provider[:model]>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network] [--approve action,...]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n  extension digest <dir>\n  extension add <run-id> <dir>\n  memory list [--repo path]\n  memory add <text> [--global] [--repo path]\n  memory rm <note-id> [--global] [--repo path]\n  eval [--set core|hard|large] [--task id,...]     check the tasks, no model\n  eval --live --provider name[:model] --max-tokens N [--mode baseline|recover|verified|team] [--repeat N] [--set core|hard|large] [--task id,...] [--verify-provider name[:model]] [--concurrency N]\n  eval --live --resume report.json --max-tokens N    run only the attempts that are missing\n  eval review --provider name[:model] --max-tokens N [--role reviewer|tester] [--set hard|large] [--repeat N] [--concurrency N]    does this checker catch known bugs?\n  eval compare a.json b.json\n`;
 }
 
 async function main(argv) {
@@ -116,18 +133,25 @@ async function main(argv) {
     return;
   }
   if (command === "eval") {
+    if (["--plan-provider", "--test-provider"].some((name) => args.includes(name))) throw new Error("--plan-provider and --test-provider work with run --team only");
     // A home of its own: global memory and routing rules must not change the measurement.
     const directory = path.join(homeDirectory(), "evals", new Date().toISOString().replace(/[:.]/g, "-"));
     const tasks = option(args, "--task")?.split(",").filter(Boolean);
     const set = option(args, "--set", "core");
+    const file = path.join(directory, "report.json");
+    const save = (value) => {
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
+    };
     let report;
     if (values[0] === "review") {
       const provider = option(args, "--provider");
       assertProvider(provider);
-      report = await evaluateReviewer({ home: directory, provider, repeat: count(args, "--repeat"), maxTokens: count(args, "--max-tokens"), tasks, concurrency: count(args, "--concurrency") });
+      report = await evaluateReviewer({ home: directory, provider, repeat: count(args, "--repeat"), maxTokens: count(args, "--max-tokens"), tasks, set: option(args, "--set", "hard"), role: option(args, "--role", "reviewer"), concurrency: count(args, "--concurrency") });
     } else if (args.includes("--live")) {
-      const file = option(args, "--resume");
-      const resume = file && JSON.parse(await readFile(file, "utf8"));
+      const previous = option(args, "--resume");
+      const resume = previous && JSON.parse(await readFile(previous, "utf8"));
+      process.stderr.write(`Saved after every attempt; continue with --resume ${file}\n`);
       const plan = resume ?? {
         provider: option(args, "--provider"), mode: option(args, "--mode", "recover"), repeat: count(args, "--repeat") ?? 1,
         verifyProvider: option(args, "--verify-provider"), tasks, set,
@@ -136,15 +160,14 @@ async function main(argv) {
       if (plan.verifyProvider) assertProvider(plan.verifyProvider);
       const maxTokens = count(args, "--max-tokens");
       if (!maxTokens) throw new Error("A live evaluation needs a total token cap: --max-tokens N");
-      report = await evaluate({ home: directory, maxTokens, resume, concurrency: count(args, "--concurrency"), provider: plan.provider, mode: plan.mode, repeat: plan.repeat, verifyProvider: plan.verifyProvider, tasks: plan.tasks, set: plan.set });
+      report = await evaluate({ home: directory, save, maxTokens, resume, concurrency: count(args, "--concurrency"), provider: plan.provider, mode: plan.mode, repeat: plan.repeat, verifyProvider: plan.verifyProvider, tasks: plan.tasks, set: plan.set });
       if (report.aborted) process.exitCode = 1;
     } else {
       report = await checkCorpus({ home: directory, tasks, set });
       if (!report.ok) process.exitCode = 1;
     }
-    await mkdir(directory, { recursive: true });
-    await writeFile(path.join(directory, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
-    output({ ...report, report: path.join(directory, "report.json") });
+    save(report);
+    output({ ...report, report: file });
     return;
   }
   const run = await loadRun(values[0]);
@@ -165,15 +188,18 @@ async function runCommand(command, { run, tools, values, args }) {
   else if (command === "tool") output(await tools.invoke(values[1], JSON.parse(values[2] ?? "{}"), { operationId: option(args, "--operation-id") }));
   else if (command === "run") {
     const result = await runAgent(run, tools, values.slice(1).join(" "), {
-      maxSteps: Number(option(args, "--max-steps", 20)),
+      maxSteps: count(args, "--max-steps"),
       maxTokens: count(args, "--max-tokens"),
       maxSeconds: count(args, "--max-seconds"),
-      verify: verification(args),
+      ...helpers(args),
     });
     output(result);
     if (result.stopped) process.exitCode = 1;
   }
-  else if (command === "status") output({ ...await observableState(run), context: contextUsage(await run.log.read()) });
+  else if (command === "status") {
+    const agents = (await roleLogs(run)).map(({ id, agent, events }) => ({ id, agent, ...tokensUsed(events) }));
+    output({ ...await observableState(run), context: contextUsage(await run.log.read()), ...(agents.length ? { agents } : {}) });
+  }
   else if (command === "history") output(await tools.invoke("history", { limit: Number(option(args, "--limit", 50)) }));
   else if (command === "rollback") output({ checkpoint: await rollback(run, values[1]) });
   else throw new Error(`Unknown command: ${command}`);
