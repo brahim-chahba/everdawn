@@ -130,8 +130,8 @@ test("token and time limits stop the run before the next call", async () => {
 
   const slow = await fixture();
   const late = await runAgent(slow.run, new ToolRunner(slow.run), "task", {
-    maxSeconds: 0.05,
-    providerCall: async () => { await new Promise((resolve) => setTimeout(resolve, 80)); return JSON.stringify(tool("l", "list", { path: "." })); },
+    maxSeconds: 1, // enough to reach the first call on a slow machine
+    providerCall: async () => { await new Promise((resolve) => setTimeout(resolve, 1_500)); return JSON.stringify(tool("l", "list", { path: "." })); },
   });
   assert.equal(late.stopped, "time-limit");
   assert.equal(contextUsage(await slow.run.log.read()).estimatedCalls, 1, "missing usage is estimated and marked");
