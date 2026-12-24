@@ -9,11 +9,12 @@ Lead with the risk, not with the architecture. The value is not "another coding 
 ```bash
 npm run doctor                                          # Node, tools, sandbox
 node src/cli.js health claude:claude-haiku-5-5          # the login works
-node demo/demo.mjs --fast                               # one full rehearsal, about a minute
+node demo/demo.mjs --fast                               # one full rehearsal, one to two minutes
 ```
 
 - Use a large font and a terminal of at least 110 columns. Turn off sleep and notifications.
-- Open the state page in a browser tab.
+- Open the state page, `demo/state.html`, in a browser. It also works without a network.
+- Each live run differs. Sometimes the reviewer accepts at once, sometimes it sends the work back first; both are good to show. In the recorded run it sends the work back.
 - If the network or the model fails, use `node demo/demo.mjs --offline`. It replays a recorded agent run, says so on screen, and still runs every security check for real.
 
 ## Ten minutes
