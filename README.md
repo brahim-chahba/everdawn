@@ -63,6 +63,8 @@ Routing (optional): put rules in `.everdawn/routing.json`. Each phase maps to on
   "fallback": { "quota": ["claude", "cloud"], "network": ["local"] } }
 ```
 
+Reading: `read` takes `path`, or `paths` for up to 12 files in one step. Each file is still checked and logged on its own.
+
 Self-correction: a failed or denied tool call is reported back to the agent. Two denials, or the same failure three times, stop the run; a broken sandbox or event log stops it at once.
 
 Verification: with `--verify`, your command runs first, sandboxed and offline, on a clean copy of the finished work. If it passes, a reviewer with fresh context and read-only tools accepts the change or lists defects. Rejected work goes back for at most two repairs, then the run reports `verified: false` and exits with code 1. Ignored files such as `node_modules` are not in the copy, so the command must work without them.

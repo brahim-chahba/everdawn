@@ -21,7 +21,7 @@ exports.createTransactions = (tables, publish) => {
       if (depth === 0) {
         const done = changes;
         changes = [];
-        done.forEach(publish);
+        publish(done);
       }
       return result;
     },

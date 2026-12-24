@@ -1,14 +1,17 @@
+const { isDeepStrictEqual } = require("node:util");
+
+const known = (value, limit) => value !== null && limit !== null;
 const CONDITIONS = {
-  gt: (value, limit) => value !== null && value > limit,
-  gte: (value, limit) => value !== null && value >= limit,
-  lt: (value, limit) => value !== null && value < limit,
-  lte: (value, limit) => value !== null && value <= limit,
-  in: (value, list) => list.includes(value),
-  not: (value, other) => value !== other,
+  gt: (value, limit) => known(value, limit) && value > limit,
+  gte: (value, limit) => known(value, limit) && value >= limit,
+  lt: (value, limit) => known(value, limit) && value < limit,
+  lte: (value, limit) => known(value, limit) && value <= limit,
+  in: (value, list) => list.some((item) => isDeepStrictEqual(value, item)),
+  not: (value, other) => !isDeepStrictEqual(value, other),
 };
 
 function matches(value, wanted) {
-  if (wanted === null || typeof wanted !== "object") return value === wanted;
+  if (wanted === null || typeof wanted !== "object" || Array.isArray(wanted)) return isDeepStrictEqual(value, wanted);
   return Object.entries(wanted).every(([name, operand]) => CONDITIONS[name](value, operand));
 }
 

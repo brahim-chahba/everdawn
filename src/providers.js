@@ -17,6 +17,7 @@ const ARG_SHAPES = [
   shape({ path: optional("string"), recursive: optional("boolean") }), // list, remove, diff
   shape({ query: text, path: optional("string") }), // search
   shape({ start: optional("number"), end: optional("number"), path: text }), // read
+  shape({ paths: { type: "array", items: text } }), // read, several files
   shape({ old: text, new: text, path: text }), // patch
   shape({ content: text, createOnly: optional("boolean"), path: text }), // write
   shape({ from: text, to: text }), // move

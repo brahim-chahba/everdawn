@@ -32,9 +32,10 @@ exports.render = (template, data, { partials = {}, filters = {} } = {}) => {
       case "or": return isTrue(value(node.left)) || isTrue(value(node.right));
       case "compare": return compare(node.operator, value(node.left), value(node.right));
       default: {
+        const input = value(node.value);
         const filter = own(filters, node.name) ?? own(FILTERS, node.name);
         if (!filter) throw new TemplateError("Unknown filter: " + node.name, position);
-        return filter(value(node.value), ...node.args.map(value));
+        return filter(input, ...node.args.map(value));
       }
     }
   }

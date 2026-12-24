@@ -16,7 +16,7 @@ render(template, data, { partials, filters }) returns text. partials maps names 
 - Literals: numbers such as 3, 2.5 or -1, text in single or double quotes without escapes, true, false, null.
 - A path is a name, followed by any number of `.name` or `.0` (list index). A name has letters, digits, _ or $, and does not start with a digit. A missing step gives null, never an error.
 - Only a value's own properties can be reached, so `items.constructor` is null. `length` of a list or text can be reached.
-- Comparisons: == != < <= > >=. == and != compare without converting: 1 == "1" is false; null equals only null (and undefined). The other four are true only if both sides are numbers or both are text.
+- Comparisons: == != < <= > >=. == and != compare without converting: 1 == "1" is false; null equals only null (and undefined). The other four are true only if both sides are numbers or both are text. A comparison has exactly two sides: `a == b == c` is a mistake.
 - `not`, `and`, `or`. `not` applies to the whole comparison after it: `not a == b` means not (a == b). `and` and `or` have the same precedence and are applied from left to right: `a or b and c` means (a or b) and c. All three give true or false, and the right side is not evaluated if the left side decides.
 - Parentheses group.
 - False are: false, null, undefined, "" and an empty list. Everything else is true, also 0.

@@ -1,10 +1,11 @@
+const { isDeepStrictEqual } = require("node:util");
 const { fail } = require("./errors.js");
 
 exports.checkUnique = (table, { key, fields }, rows, record) => {
   for (const [name, field] of Object.entries(fields)) {
     if (!field.unique || record[name] === null) continue;
     for (const other of rows.values()) {
-      if (other[key] !== record[key] && other[name] === record[name]) fail("DUPLICATE", table + "." + name);
+      if (other[key] !== record[key] && isDeepStrictEqual(other[name], record[name])) fail("DUPLICATE", table + "." + name);
     }
   }
 };
