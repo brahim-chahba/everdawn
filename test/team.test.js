@@ -218,7 +218,7 @@ test("a reviewer that falls back to another provider still sees new files", asyn
   for (const prompt of seen.reviewer) assert.match(prompt, /new file mode[^]*NEWFILE/);
 });
 
-test("an attempt the writer failed is scored even if the planner lost its connection", async () => {
+sandboxTest("an attempt the writer failed is scored even if the planner lost its connection", async () => {
   const providerCall = async (_provider, prompt) => {
     if (roleOf(prompt) === "planner") throw new Error("Connection error.");
     return JSON.stringify(tool(`w${Math.random()}`, "list", { path: "." }));
