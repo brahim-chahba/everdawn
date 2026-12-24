@@ -61,6 +61,7 @@ test("Codex adapter constrains the SDK thread and requests structured output", a
   }, () => callProvider("codex", "portable state", "/worktree", async () => ({ Codex: FakeCodex })));
 
   assert.equal(result, '{"kind":"final","summary":"codex ok"}');
+  assert.deepEqual(calls.client.config, { project_doc_max_bytes: 0 }, "AGENTS.md must not reach the model");
   assert.equal(calls.client.env.CODEX_HOME, "/runtime/auth/codex");
   assert.equal(calls.client.env.SUBQ_AI, undefined);
   assert.deepEqual(calls.thread, {

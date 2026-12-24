@@ -107,7 +107,7 @@ Template task, Claude Haiku 5.5 as writer and reviewer, 3 attempts per setup, 24
 - Fixed: about 1 in 20 SubQ replies was malformed. The strict schema made it worse, because SubQ could then no longer send a write or patch. Plain JSON mode works.
 
 - Fixed after two independent agent reviews of this branch: a sandbox escape through submodules and work hidden in nested repositories (rows 27 and 28 of [[05 - Threat Evidence Matrix]], both older than this stage); a checker that changed provider no longer saw new files; team evaluations skipped some real failures; lost connections used up steps and retries. Each has a test that fails on the old code.
-- Not live-tested: Codex is told to ignore `AGENTS.md`; its account is at its limit until 27 Dec 2026.
+- Codex ignores `AGENTS.md`, which is repository text: `codex debug prompt-input` shows it in the prompt without our setting and not with it. Checked without a model call; the account is at its limit until 27 Dec 2026.
 
 ## Limits
 
