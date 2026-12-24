@@ -4,7 +4,7 @@ tags:
   - stage
   - stage-9
 stage: 9
-state: in progress
+state: built; benefit not shown
 updated: 2026-12-24
 ---
 
@@ -41,6 +41,24 @@ Goal: planner, one writer, reviewers and testers working on one run. Kept only i
 - Groq's free tier (200k tokens a day per model) is too small for this test. `gpt-oss-20b` could not follow the output format.
 - Decision: the reviewer is worth keeping as a role.
 
+## Does the team beat one agent?
+
+Not shown. **A single agent stays the default; `--team` is optional.**
+
+Larger set (`--set large`: 4 small projects with written rules and hidden checks), SubQ, 24 Dec 2026, code `6114ed432ea0`. Scores are after two unfair hidden checks were corrected; the finished work was checked again, not run again.
+
+| Setup | All scored attempts | Shop and table tasks only | Tokens per attempt there | List price there |
+|---|---|---|---|---|
+| One agent | 5/7 | 4/4 | 695k | $0.18 |
+| Agent + reviewer | 3/3 | 3/3 | 647k | $0.17 |
+| Team | 4/4 | 4/4 | 915k | $0.24 |
+
+- Do not compare the first column: only the single agent was scored on the template and calendar tasks. The others lost those attempts to calls over 10 minutes or to the spending cap.
+- On the two shared tasks every setup solved everything, so the team only cost more (about 32% more tokens).
+- The checkers accepted all 7 results they judged, and all 7 were correct. They had nothing to catch, so no repair took place.
+- The single agent failed the template task twice with the same bug (`constructor` accepted as a filter, though docs/errors.md calls an unknown filter a mistake) and claimed success both times. This is the case a checker should catch; it is not tested yet.
+- Codex as reviewer on the planted bugs of this set: 10 of 15 judged before the token cap, 7 of 7 bugs caught. It also rejected all 3 reference solutions, mostly for real gaps, since fixed.
+
 ## Design
 
 - A lock file appears together with its owner (process id, start time, host). A crashed owner's lock is taken over. A lock from another host is never judged; the error says which file to delete.
@@ -57,7 +75,12 @@ Goal: planner, one writer, reviewers and testers working on one run. Kept only i
 
 - Fixed: in the first live run a reviewer accepted without opening a file. Such an approval is now refused, like a tester's verdict without a command.
 
+- Fixed, found by the larger tasks: files were read one per step (now up to 12); "try again in 5 s" ended a run (the agent now waits); a lost connection gets 6 tries; interrupted evaluations lost their results (now saved after every attempt).
+- Fixed: about 1 in 20 SubQ replies was malformed. The strict schema made it worse, because SubQ could then no longer send a write or patch. Plain JSON mode works.
+
 ## Limits
+
+- A SubQ call can run past 10 minutes without an answer; three attempts were lost that way.
 
 - The writer lock covers CLI commands. Inside the pipeline, helpers cannot reach the workspace because their tools are bound to their own copy.
 - Ignored files such as `node_modules` are not in the copies, so the tester cannot use them.
@@ -74,4 +97,6 @@ Goal: planner, one writer, reviewers and testers working on one run. Kept only i
 
 ## Next
 
-- Harder work for the evaluation: a single SubQ agent solves the hard set (23 of 23), so it leaves nothing to improve.
+- Give the two failed template solutions to the reviewer and the tester: do they find the bug?
+- Then complete the template and calendar tasks for all setups, at least 3 rounds.
+- Test the reviewer and tester on SubQ with the planted bugs of the larger set.

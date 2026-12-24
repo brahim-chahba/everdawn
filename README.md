@@ -8,7 +8,7 @@ Everdawn is the foundation for a larger goal: a multi-agent software-engineering
 
 ## Status
 
-Stages 0–8 of the roadmap are built: a working CLI, five provider adapters, a hardened sandbox, a secure extension system, memory and routing, and an agent that corrects and checks its own work. Stage 9, several agents on one run, is in progress. 110 tests, including one end-to-end agent run through the CLI.
+Stages 0–8 of the roadmap are built: a working CLI, five provider adapters, a hardened sandbox, a secure extension system, memory and routing, and an agent that corrects and checks its own work. Stage 9, several agents on one run, is built but has not beaten a single agent, so it stays optional. 114 tests, including one end-to-end agent run through the CLI.
 
 ## Requirements
 
@@ -39,7 +39,7 @@ Every run works on its own git clone under `.everdawn/runs/<id>/`; your reposito
 | `run <id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]` | Autonomous agent loop, stopped at its limits |
 | `run … --verify '["npm","test"]' [--verify-provider …] [--no-review]` | Same, but finished work must pass your tests and an independent review |
 | `run … --team [--plan-provider …] [--verify-provider …] [--test-provider …]` | A planner, one writer, and a reviewer and a tester in parallel (needs `--profile test`) |
-| `eval`, `eval --live --provider … --max-tokens N [--mode …] [--repeat N] [--set core|hard]` | Check the evaluation tasks; measure an agent on them |
+| `eval`, `eval --live --provider … --max-tokens N [--mode …] [--repeat N] [--set core|hard|large]` | Check the evaluation tasks; measure an agent on them |
 | `eval compare a.json b.json` | Compare two reports |
 | `eval review --provider … --max-tokens N` | Test whether a model catches known bugs as reviewer |
 | `tool <id> <tool> '<json>' [--approve-network] [--approve action,…]` | One manual, human-approved tool call |
@@ -73,7 +73,7 @@ Team: with `--team`, a planner first reads a copy of the repository and drafts t
 
 Limits: the token limit is checked before each model call, so the call already in flight can overshoot it. The time limit also cuts off the call in flight, and every call times out after 600 seconds (`EVERDAWN_PROVIDER_TIMEOUT_SECONDS`). When a provider asks to try again within a minute, the agent waits; that costs no step. Real usage is recorded when the provider returns it, otherwise it is estimated and marked.
 
-Evaluation: `everdawn eval` proves that each task in `evals/corpus.js` (`--set hard`: `evals/hard.js`) fails as given and passes with its reference solution, without a model. `--live` measures an agent with hidden acceptance checks and **spends tokens**, so it needs a total cap. Modes: `baseline` (first error ends the run), `recover`, `verified` (add `--verify-provider` to review with another model), `team`.
+Evaluation: `everdawn eval` proves that each task in `evals/corpus.js` (`--set hard`: `evals/hard.js`; `--set large`: `evals/large/`, four small projects) fails as given and passes with its reference solution, without a model. `--live` measures an agent with hidden acceptance checks and **spends tokens**, so it needs a total cap. Modes: `baseline` (first error ends the run), `recover`, `verified` (add `--verify-provider` to review with another model), `team`.
 
 Each report scores the stages separately: `answers` (hidden check, with a 95% interval), `completion` (including false claims of success), `selfCorrection` (attempts solved despite errors), `verification` (every review verdict checked against the truth: defects caught or missed, false alarms) and `performance` (tokens per solved task, steps, seconds). `--concurrency N` runs several attempts at once. A stopped evaluation continues with `eval --live --resume report.json --max-tokens N`, only on unchanged code. `eval compare a.json b.json` says whether a difference is reliable or could be luck.
 
