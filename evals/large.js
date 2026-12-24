@@ -35,6 +35,12 @@ const FLAWS = {
     { bug: "0 counts as false", names: /\b0\b|zero/i, file: "src/values.js", from: "value === \"\" ||", to: "value === \"\" || value === 0 ||" },
     { bug: "inherited names such as constructor count as filters", names: /constructor|prototype|inherit|toString|unknown filter/i, file: "src/render.js", from: "own(FILTERS, node.name)", to: "FILTERS[node.name]" },
   ],
+  "work-calendar": [
+    { bug: "a deadline reached exactly when a pause begins is moved", names: /pause/i, file: "src/deadlines.js", from: "before >= left", to: "before > left" },
+    { bug: "a yearly exception wins a tie against a dated one", names: /yearly/i, file: "src/calendar.js", from: "a.yearly - b.yearly", to: "b.yearly - a.yearly" },
+    { bug: "escalations are rounded down", names: /round|ceil|floor/i, file: "src/deadlines.js", from: "Math.ceil", to: "Math.floor" },
+    { bug: "an own exception loses against a shorter one of the parent", names: /parent/i, file: "src/calendar.js", from: "  const exceptionFor = (day) => special.find((item) => item.covers(day))?.spans ?? parent?.exceptionFor(day);", to: "  const exceptionFor = (day) => parent?.exceptionFor(day) ?? special.find((item) => item.covers(day))?.spans;" },
+  ],
 };
 
 export const LARGE = readdirSync(ROOT).sort().map((name) => {
