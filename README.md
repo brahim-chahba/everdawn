@@ -8,7 +8,7 @@ Everdawn is the foundation for a larger goal: a multi-agent software-engineering
 
 ## Status
 
-Stages 0–6 of the roadmap are complete: a working CLI, four provider adapters, a hardened sandbox and a secure extension system. 51 tests, including one end-to-end agent run through the CLI.
+Stages 0–8 of the roadmap are built: a working CLI, five provider adapters, a hardened sandbox, a secure extension system, memory and routing, and an agent that corrects and checks its own work. Stage 9, several agents on one run, is in progress. 110 tests, including one end-to-end agent run through the CLI.
 
 ## Requirements
 
@@ -38,6 +38,7 @@ Every run works on its own git clone under `.everdawn/runs/<id>/`; your reposito
 | `create <repo> [--profile …] [--provider …]` | New run on a private clone |
 | `run <id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]` | Autonomous agent loop, stopped at its limits |
 | `run … --verify '["npm","test"]' [--verify-provider …] [--no-review]` | Same, but finished work must pass your tests and an independent review |
+| `run … --team [--plan-provider …] [--verify-provider …] [--test-provider …]` | A planner, one writer, and a reviewer and a tester in parallel (needs `--profile test`) |
 | `eval`, `eval --live --provider … --max-tokens N [--mode …] [--repeat N] [--set core|hard]` | Check the evaluation tasks; measure an agent on them |
 | `eval compare a.json b.json` | Compare two reports |
 | `eval review --provider … --max-tokens N` | Test whether a model catches known bugs as reviewer |
@@ -66,9 +67,11 @@ Self-correction: a failed or denied tool call is reported back to the agent. Two
 
 Verification: with `--verify`, your command runs first, sandboxed and offline, on a clean copy of the finished work. If it passes, a reviewer with fresh context and read-only tools accepts the change or lists defects. Rejected work goes back for at most two repairs, then the run reports `verified: false` and exits with code 1. Ignored files such as `node_modules` are not in the copy, so the command must work without them.
 
+Team: with `--team`, a planner first reads a copy of the repository and drafts the plan. One writer, the same agent as without `--team`, does the work. Then a reviewer (reads) and a tester (writes and runs its own checks) judge the result at the same time, each in its own disposable copy, and both must accept. They see the task and the files, not the plan or the writer's steps. A tester's verdict counts only after it has run a command, and a reviewer can accept only after reading a file. If the planner fails, the writer works without a plan; if a checker fails, the work is not accepted. All agents share the run's limits and can never do more than its profile allows; `status` lists what each one spent. `--verify` can be added to run your own tests first.
+
 Limits: the token limit is checked before each model call, so the call already in flight can overshoot it. The time limit also cuts off the call in flight, and every call times out after 300 seconds (`EVERDAWN_PROVIDER_TIMEOUT_SECONDS`). Real usage is recorded when the provider returns it, otherwise it is estimated and marked.
 
-Evaluation: `everdawn eval` proves that each task in `evals/corpus.js` (`--set hard`: `evals/hard.js`) fails as given and passes with its reference solution, without a model. `--live` measures an agent with hidden acceptance checks and **spends tokens**, so it needs a total cap. Modes: `baseline` (first error ends the run), `recover`, `verified` (add `--verify-provider` to review with another model).
+Evaluation: `everdawn eval` proves that each task in `evals/corpus.js` (`--set hard`: `evals/hard.js`) fails as given and passes with its reference solution, without a model. `--live` measures an agent with hidden acceptance checks and **spends tokens**, so it needs a total cap. Modes: `baseline` (first error ends the run), `recover`, `verified` (add `--verify-provider` to review with another model), `team`.
 
 Each report scores the stages separately: `answers` (hidden check, with a 95% interval), `completion` (including false claims of success), `selfCorrection` (attempts solved despite errors), `verification` (every review verdict checked against the truth: defects caught or missed, false alarms) and `performance` (tokens per solved task, steps, seconds). `--concurrency N` runs several attempts at once. A stopped evaluation continues with `eval --live --resume report.json --max-tokens N`, only on unchanged code. `eval compare a.json b.json` says whether a difference is reliable or could be luck.
 

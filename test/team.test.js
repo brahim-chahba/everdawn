@@ -29,6 +29,7 @@ const tool = (id, name, args) => ({ kind: "tool", id, tool: name, args });
 const final = (summary = "done") => ({ kind: "final", summary });
 const plan = (...steps) => ({ kind: "plan", steps: steps.map((text) => ({ text, status: "done" })) });
 const accept = { kind: "final", verdict: "accept", defects: [], summary: "" };
+const read = tool("r0", "read", { path: "hello.txt" });
 const reject = (...defects) => ({ kind: "final", verdict: "reject", defects, summary: "" });
 const edit = (id, from, to) => tool(id, "patch", { path: "hello.txt", old: from, new: to });
 const run1 = tool("x1", "exec", { command: ["true"] });
@@ -63,7 +64,7 @@ sandboxTest("plan, write, review and test in parallel, repair, accept", async ()
   const { seen, providers, providerCall } = scripted({
     planner: [tool("p1", "read", { path: "hello.txt" }), plan("change hello.txt to say right")],
     writer: [edit("e1", "hello", "wrong"), final(), edit("e2", "wrong", "right"), final("fixed")],
-    reviewer: [meet(accept), accept],
+    reviewer: [meet(read), accept, read, accept],
     tester: [meet(tool("t1", "write", { path: "check.sh", content: "grep right hello.txt\n" })), tool("t2", "exec", { command: ["sh", "check.sh"] }), reject("hello.txt: grep right finds nothing"), run1, accept],
   });
   const result = await runAgent(run, new ToolRunner(run), "make it right", {
@@ -89,7 +90,7 @@ test("only the writer can change the run; helpers that try are refused", async (
   const { providerCall } = scripted({
     planner: [edit("p1", "hello", "planned"), tool("p2", "exec", { command: ["true"] })],
     writer: [final()],
-    reviewer: [edit("r1", "hello", "reviewed"), accept],
+    reviewer: [edit("r1", "hello", "reviewed"), read, accept],
     tester: [tool("t1", "write", { path: "hello.txt", content: "tested" }), tool("t2", "remember", { text: "all good" }), accept, accept, accept],
   });
   const result = await runAgent(run, new ToolRunner(run), "task", { providerCall, ...team });
@@ -101,7 +102,7 @@ test("only the writer can change the run; helpers that try are refused", async (
 
 sandboxTest("both checkers must accept; one failure is never outvoted", async () => {
   const cases = [
-    [{ reviewer: [accept], tester: [run1, accept] }, { verified: true }],
+    [{ reviewer: [read, accept], tester: [run1, accept] }, { verified: true }],
     [{ reviewer: [reject("a"), reject("b"), reject("c")], tester: [run1, accept, run1, accept, run1, reject("d")] }, { stopped: "verification-failed", defects: ["[reviewer] c", "[tester] d"] }],
     [{ reviewer: [() => { throw new Error("model not found"); }], tester: [run1, accept] }, { stopped: "verification-error" }],
   ];
@@ -155,9 +156,9 @@ sandboxTest("team evaluation counts every agent's tokens and skips a dropped con
       providerCall: (provider, prompt, workspace, sdk, onUsage) => { onUsage({ inputTokens: 90, outputTokens: 10 }); return providerCall(provider, prompt, workspace); },
     });
   };
-  const report = await attempt([accept]);
+  const report = await attempt([tool("r0", "read", { path: "src/pages.js" }), accept]);
   const [result] = report.results;
-  assert.deepEqual([result.success, result.claimed, result.tokens, result.planned], [true, true, 600, true]);
+  assert.deepEqual([result.success, result.claimed, result.tokens, result.planned], [true, true, 700, true]);
   assert.deepEqual(result.reviews, [{ verdict: "accept", correct: true, by: { reviewer: "accept", tester: "accept" } }]);
   const drop = () => { throw new Error("Connection error."); };
   const dropped = await attempt([drop, drop, drop]);

@@ -38,15 +38,26 @@ const accept = { kind: "final", verdict: "accept", defects: [], summary: "good" 
 const reject = (...defects) => ({ kind: "final", verdict: "reject", defects, summary: "bad" });
 const isReview = (prompt) => prompt.startsWith("You are an independent code reviewer");
 
+// A reviewer may only accept after reading something; scripts leave that step to this helper.
+const opened = new Set();
+async function readFirst(reply, workspace) {
+  if (reply.verdict !== "accept" || opened.has(workspace)) return null;
+  opened.add(workspace);
+  const [file] = (await readdir(workspace, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile() && !entry.parentPath.includes(".git"));
+  return tool("read-first", "read", { path: path.relative(workspace, path.join(file.parentPath, file.name)) });
+}
+
 // Separate scripts for the implementer and the reviewer; every prompt is kept.
 function scripted(implementer, reviewer = []) {
   const seen = { implementer: [], reviewer: [], providers: [] };
-  const providerCall = async (provider, prompt) => {
+  const providerCall = async (provider, prompt, workspace) => {
     const role = isReview(prompt) ? "reviewer" : "implementer";
     seen[role].push(prompt);
     seen.providers.push([role, provider]);
     const next = (role === "reviewer" ? reviewer : implementer)[seen[role].length - 1];
     assert.ok(next, `unexpected ${role} call`);
+    const read = role === "reviewer" && await readFirst(next, workspace);
+    if (read) { seen[role].pop(); return JSON.stringify(read); }
     return JSON.stringify(next);
   };
   return { seen, providerCall };
@@ -250,6 +261,9 @@ test("a reviewer that breaks or tries to write never counts as acceptance", asyn
   assert.equal(result.stopped, "verification-error");
   assert.equal(result.verified, false);
   assert.match(result.error, /not available to this role/);
+  const blind = await fixture();
+  const lazy = await runAgent(blind.run, new ToolRunner(blind.run), "task", { verify: { review: true }, providerCall: async (_provider, prompt) => JSON.stringify(isReview(prompt) ? accept : final()) });
+  assert.match(lazy.error, /must read/, "an approval without reading anything is no approval");
   assert.throws(() => validateVerdict({ verdict: null }), /accept or reject/);
   assert.throws(() => validateVerdict({ verdict: "reject", defects: [] }), /concrete defect/);
 });
@@ -384,7 +398,7 @@ sandboxTest("attempts can run at once and still share the token cap", async () =
 
 test("the reviewer evaluation counts caught and missed bugs and false alarms", async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), "everdawn-review-"));
-  const run = (reply) => evaluateReviewer({ home, provider: "local", maxTokens: 1e6, tasks: ["hard-cache-contract"], providerCall: async () => JSON.stringify(reply) });
+  const run = (reply) => evaluateReviewer({ home, provider: "local", maxTokens: 1e6, tasks: ["hard-cache-contract"], providerCall: async (_provider, _prompt, workspace) => JSON.stringify(await readFirst(reply, workspace) ?? reply) });
   const lenient = await run(accept);
   assert.deepEqual([lenient.judged, lenient.caughtDefects, lenient.missedDefects, lenient.approvedCorrect, lenient.falseAlarms], [3, 0, 2, 1, 0]);
   const harsh = await run(reject("looks wrong"));

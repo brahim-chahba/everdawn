@@ -39,6 +39,7 @@ Each row maps a threat to its enforcement boundary and the executable check that
 | 23 | Reviewer is steered by repository text, or alters the work | tests decide first; reviewer works on a disposable copy with four read tools and no memory; an error is never acceptance | *a reviewer that breaks or tries to write never counts as acceptance* | a fooled reviewer can still accept bad work that passes the tests | Mitigated (Stage 8) |
 | 24 | Agent games the evaluation (early exit 0, planted link at the script path) | hidden script prints a random nonce after its last assertion; path removed and recreated exclusively | *eval scores results by hidden acceptance…*, *…never writes through a planted link* | solution code runs in the same process, so a hostile one could read the nonce | Mitigated (Stage 8) |
 | 25 | Parallel agents corrupt the event log, or two commands change one run at once | per-file queue and lock with a verifiable owner; one writer per run, refused at once | `test/concurrency.test.js` | a lock left by another host needs manual deletion | Covered (Stage 9) |
+| 26 | A helper agent changes the work, gains rights, or approves without checking | disposable copies; tool list narrows the run's profile; both checkers must accept; a tester's verdict needs a command it ran | `test/team.test.js` *only the writer can change the run…*, *both checkers must accept…* | a tester can still run a check that proves little | Mitigated (Stage 9) |
 
 ## Status
 

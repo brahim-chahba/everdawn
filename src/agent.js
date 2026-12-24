@@ -304,11 +304,12 @@ export async function runAgent(run, tools, task, options = {}) {
         continue;
       }
       if (role) {
-        if (role === "tester") {
-          const ran = (await run.log.read()).some((event) => event.type === "tool.result" && ["exec", "test"].includes(event.data.tool));
-          await checked(run, "verdict", () => { if (!ran) throw new Error("A tester must run at least one command before its verdict"); });
-        }
-        const review = await checked(run, "verdict", () => validateVerdict(decision));
+        const used = new Set((await run.log.read()).filter((event) => event.type === "tool.result").map((event) => event.data.tool));
+        const review = await checked(run, "verdict", () => {
+          if (role === "tester" && !used.has("exec") && !used.has("test")) throw new Error("A tester must run at least one command before its verdict");
+          if (role === "reviewer" && decision.verdict === "accept" && !used.has("read")) throw new Error("A reviewer must read the task's documents or the changed files before accepting");
+          return validateVerdict(decision);
+        });
         await run.log.append("run.completed", { provider, summary: decision.summary ?? "", ...review });
         return { summary: decision.summary ?? "", steps: step, ...review };
       }
