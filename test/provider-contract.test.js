@@ -183,6 +183,7 @@ test("cloud adapter accepts the legacy SUBQ_AI key name", async () => {
 
     assert.equal(result, '{"kind":"final","summary":"subq ok"}');
     assert.equal(fake.requests[0].headers.authorization, "Bearer subq-test-key");
+    assert.equal(fake.requests[0].body.text.format.strict, true);
   } finally {
     await fake.close();
   }

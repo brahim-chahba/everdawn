@@ -156,7 +156,9 @@ async function cloud(prompt, _workspace, _loadSdk, onUsage, signal, chosen) {
   if (!model) throw configurationError("EVERDAWN_CLOUD_MODEL is required");
   const { default: OpenAI } = await import("openai");
   const client = new OpenAI({ apiKey, baseURL });
-  const response = await client.responses.create({ model, input: prompt }, { signal });
+  // Other OpenAI-compatible services may not know strict schemas, so only SubQ and OpenAI itself get one.
+  const strict = usesSubq || !baseURL ? { text: { format: { type: "json_schema", name: "decision", strict: true, schema: DECISION_SCHEMA } } } : {};
+  const response = await client.responses.create({ model, input: prompt, ...strict }, { signal });
   report(onUsage, response.usage?.input_tokens, response.usage?.output_tokens);
   return response.output_text;
 }

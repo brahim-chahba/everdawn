@@ -134,7 +134,7 @@ const RETRYABLE = new Set(["network", "invalid-response"]);
 
 function callTimeoutMs(env = process.env) {
   const seconds = Number(env.EVERDAWN_PROVIDER_TIMEOUT_SECONDS);
-  return (seconds > 0 && seconds <= 86_400 ? seconds : 300) * 1000;
+  return (seconds > 0 && seconds <= 86_400 ? seconds : 600) * 1000;
 }
 
 // The race ends the wait even if an adapter ignores the abort signal.
