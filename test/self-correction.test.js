@@ -214,6 +214,18 @@ test("a lost connection gets more patience than a hung or malformed call", async
   }
 });
 
+test("lost connections cost no step and do not use up the patience for malformed replies", async () => {
+  const { run } = await fixture();
+  const lost = () => { throw new Error("Connection error."); };
+  const replies = [lost, lost, lost, () => "not JSON", lost, () => '{"kind":"final","summary":"ok"}'];
+  const result = await runAgent(run, new ToolRunner(run), "task", { retryDelayMs: 0, maxSteps: 2, providerCall: async () => replies.shift()() });
+  assert.equal(result.summary, "ok");
+});
+
+test("eval resumes only the report of a live evaluation", async () => {
+  await assert.rejects(evaluate({ provider: "cloud", maxTokens: 1, resume: { kind: "reviewer-evaluation" } }), /not the report of a live evaluation/);
+});
+
 test("eval skips, rather than scores, an attempt ended by the connection", async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), "everdawn-eval-"));
   const report = await evaluate({ home, provider: "local", maxTokens: 1e6, tasks: [CORPUS[0].id], repeat: 5, retryDelayMs: 1, providerCall: async () => { throw new Error("Connection error."); } });

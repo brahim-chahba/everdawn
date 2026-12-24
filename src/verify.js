@@ -9,13 +9,16 @@ const tail = (text, max = 4_000) => (text.length > max ? `[truncated]…${text.s
 // Verdicts: accept (every helper agrees), reject (repairable), error (no verdict: never treated as acceptance).
 export async function verifyRun(run, task, verify, { provider, testProvider = provider, ...options }) {
   const commit = await checkpoint(run, "verify");
+  const { nestedRepos } = (await run.log.read()).findLast((event) => event.type === "checkpoint.created").data;
+  // Checkpoints leave nested repositories out, so nobody could check what is in them.
+  if (nestedRepos.length) return { commit, verdict: "reject", source: "everdawn", defects: nestedRepos.map((repo) => `${repo} contains a git repository of its own, so its files cannot be verified: remove ${repo}/.git`) };
   let tests;
   if (verify.command) {
     const copy = await snapshot(run, commit, "tests");
     try {
       // Typed by the owner on the command line, so it runs whatever the profile, but always sandboxed and offline.
       const result = await new ToolRunner({ ...run, workspace: copy.workspace }).exec({ command: verify.command });
-      if (result.stopReason === "sandbox-error") throw Object.assign(new Error(`Verification sandbox failed: ${tail(result.stderr, 500)}`), { fatal: true });
+      if (result.stopReason === "sandbox-error") throw new Error(`Verification sandbox failed: ${tail(result.stderr, 500)}`);
       tests = { command: verify.command, code: result.code, stopReason: result.stopReason };
       if (result.code !== 0) {
         return { commit, tests, verdict: "reject", source: "tests", defects: [`Verification command failed (code ${result.code}, ${result.stopReason}):\n${tail(result.stdout, 3_000)}\n${tail(result.stderr, 1_000)}`] };

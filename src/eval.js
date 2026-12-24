@@ -141,6 +141,7 @@ export async function evaluate({ home, provider, mode = "recover", repeat = 1, m
   if (verifyProvider && !MODES[mode].verify) throw new Error("--verify-provider needs --mode verified or team");
   const settings = { ...MODES[mode], ...(verifyProvider ? { verify: { ...MODES[mode].verify, provider: verifyProvider } } : {}) };
   const code = await codeVersion();
+  if (resume && resume.kind !== "evaluation") throw new Error("Cannot resume: this is not the report of a live evaluation");
   if (resume && resume.code !== code) throw new Error("Cannot resume: the code or the tasks changed since that report");
   const budget = createBudget({ maxTokens });
   const results = [...(resume?.results ?? [])];
@@ -175,7 +176,9 @@ export async function evaluate({ home, provider, mode = "recover", repeat = 1, m
       return;
     }
     // Nor is an attempt that a dead connection or a hung call ended.
-    const dropped = [events, ...helpers.map((helper) => helper.events)].some((log) => {
+    const failedChecks = (events.findLast((event) => event.type === "verification.completed")?.data.reports ?? []).filter((report) => report.verdict === "error").map((report) => report.child);
+    const ending = error ? [events] : helpers.filter((helper) => failedChecks.includes(helper.id)).map((helper) => helper.events);
+    const dropped = ending.some((log) => {
       const last = log.findLast((event) => event.type.startsWith("provider.call."));
       return last?.type === "provider.call.failed" && ["network", "busy"].includes(last.data.category);
     });

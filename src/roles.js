@@ -7,7 +7,7 @@ import { ToolRunner } from "./tools.js";
 import { git } from "./workspace.js";
 
 const READ = ["list", "search", "read", "diff"];
-export const READ_HINT = 'read args are {"path":"..."}, or {"paths":["...","..."]} for up to 12 files in one step.';
+export const READ_HINT = 'read args are {"path":"..."}, or {"paths":["...","..."]} for up to 12 files in one step. A file shown only as <N chars> did not fit: read it again on its own.';
 
 // The helpers around the one writer. Each works on a disposable copy and starts fresh: it sees the task
 // and the files, never the writer's reasoning or memory. `tools` can only narrow the run's profile.

@@ -9,7 +9,7 @@ import { runAgent } from "../src/agent.js";
 import { evaluate } from "../src/eval.js";
 import { roleLogs } from "../src/roles.js";
 import { ToolRunner } from "../src/tools.js";
-import { createRun } from "../src/workspace.js";
+import { createRun, observableState } from "../src/workspace.js";
 import { CORPUS } from "../evals/corpus.js";
 
 const sandboxTest = process.env.EVERDAWN_SKIP_SANDBOX ? test.skip : test;
@@ -177,4 +177,53 @@ test("the CLI refuses a team it cannot run", async () => {
   refuse(["--team", "--no-review"], /always reviews/);
   refuse(["--team", "--test-provider"], /Unknown provider/);
   assert.equal((await events(run, "provider.call.started")).length, 0);
+});
+
+sandboxTest("a submodule's own config never runs a program on the host", async () => {
+  const { run } = await fixture();
+  const git = (...args) => assert.equal(spawnSync("git", args, { cwd: run.workspace }).status, 0);
+  const marker = path.join(run.directory, "ran-on-host");
+  git("update-index", "--add", "--cacheinfo", `160000,${run.baseHead},sub`);
+  await mkdir(path.join(run.workspace, "sub"), { recursive: true });
+  const script = `cd sub && git init -q . && git config user.name a && git config user.email a@example.com && echo x > f && git add f && git commit -qm x && echo '* filter=m' > .gitattributes && git config filter.m.clean 'touch ${marker}; cat' && echo y > f`;
+  const result = await new ToolRunner(run).exec({ command: ["sh", "-c", script] });
+  assert.equal(result.code, 0, result.stderr);
+  await observableState(run);
+  await new ToolRunner(run).invoke("diff", {});
+  await assert.rejects(access(marker));
+});
+
+sandboxTest("work that a nested repository hides from the checkers is refused", async () => {
+  const { run } = await fixture();
+  const { seen, providerCall } = scripted({
+    writer: [tool("a", "write", { path: "lib/auth.js", content: "unchecked" }), tool("b", "exec", { command: ["mkdir", "lib/.git"] }), final(), tool("c", "exec", { command: ["rmdir", "lib/.git"] }), final()],
+    reviewer: [tool("r", "read", { path: "lib/auth.js" }), accept],
+  });
+  const result = await runAgent(run, new ToolRunner(run), "task", { providerCall, verify: { review: true } });
+  assert.deepEqual([result.verified, result.repairs], [true, 1]);
+  assert.match((await events(run, "verification.completed"))[0].defects[0], /lib contains a git repository/);
+  assert.equal(seen.reviewer.length, 2, "nobody reviewed the version that hid files");
+});
+
+test("a reviewer that falls back to another provider still sees new files", async () => {
+  const { run, home } = await fixture();
+  await writeFile(path.join(home, "routing.json"), JSON.stringify({ fallback: { quota: ["claude"] } }));
+  const { seen, providers, providerCall } = scripted({
+    writer: [tool("w", "write", { path: "new.js", content: "NEWFILE\n" }), final()],
+    reviewer: [() => { throw Object.assign(new Error("quota"), { status: 429 }); }, read, accept],
+  });
+  const result = await runAgent(run, new ToolRunner(run), "task", { providerCall, verify: { review: true } });
+  assert.equal(result.verified, true);
+  assert.equal(providers.reviewer, "claude");
+  for (const prompt of seen.reviewer) assert.match(prompt, /new file mode[^]*NEWFILE/);
+});
+
+test("an attempt the writer failed is scored even if the planner lost its connection", async () => {
+  const providerCall = async (_provider, prompt) => {
+    if (roleOf(prompt) === "planner") throw new Error("Connection error.");
+    return JSON.stringify(tool(`w${Math.random()}`, "list", { path: "." }));
+  };
+  const home = await mkdtemp(path.join(os.tmpdir(), "everdawn-team-"));
+  const report = await evaluate({ home, provider: "cloud", mode: "team", maxTokens: 1e6, maxSteps: 2, tasks: [CORPUS[0].id], retryDelayMs: 0, providerCall });
+  assert.deepEqual([report.results.length, report.skipped], [1, undefined]);
 });

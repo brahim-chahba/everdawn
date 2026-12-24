@@ -93,6 +93,9 @@ Yes, the reviewer can. Claude Haiku 5.5 judged both failed template solutions, t
 - Fixed, found by the larger tasks: files were read one per step (now up to 12); "try again in 5 s" ended a run (the agent now waits); a lost connection gets 6 tries; interrupted evaluations lost their results (now saved after every attempt).
 - Fixed: about 1 in 20 SubQ replies was malformed. The strict schema made it worse, because SubQ could then no longer send a write or patch. Plain JSON mode works.
 
+- Fixed after two independent agent reviews of this branch: a sandbox escape through submodules and work hidden in nested repositories (rows 27 and 28 of [[05 - Threat Evidence Matrix]], both older than this stage); a checker that changed provider no longer saw new files; team evaluations skipped some real failures; lost connections used up steps and retries. Each has a test that fails on the old code.
+- Not live-tested: Codex is told to ignore `AGENTS.md`; its account is at its limit until 27 Dec 2026.
+
 ## Limits
 
 - A SubQ call can run past 10 minutes without an answer; three attempts were lost that way.

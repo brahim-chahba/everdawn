@@ -133,6 +133,7 @@ async function main(argv) {
     return;
   }
   if (command === "eval") {
+    if (["--plan-provider", "--test-provider"].some((name) => args.includes(name))) throw new Error("--plan-provider and --test-provider work with run --team only");
     // A home of its own: global memory and routing rules must not change the measurement.
     const directory = path.join(homeDirectory(), "evals", new Date().toISOString().replace(/[:.]/g, "-"));
     const tasks = option(args, "--task")?.split(",").filter(Boolean);
@@ -187,7 +188,7 @@ async function runCommand(command, { run, tools, values, args }) {
   else if (command === "tool") output(await tools.invoke(values[1], JSON.parse(values[2] ?? "{}"), { operationId: option(args, "--operation-id") }));
   else if (command === "run") {
     const result = await runAgent(run, tools, values.slice(1).join(" "), {
-      maxSteps: Number(option(args, "--max-steps", 20)),
+      maxSteps: count(args, "--max-steps"),
       maxTokens: count(args, "--max-tokens"),
       maxSeconds: count(args, "--max-seconds"),
       ...helpers(args),

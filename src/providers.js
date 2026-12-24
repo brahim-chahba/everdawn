@@ -100,7 +100,8 @@ function report(onUsage, input, output) {
 
 async function codex(prompt, workspace, loadSdk = () => import("@openai/codex-sdk"), onUsage, signal, model = process.env.EVERDAWN_CODEX_MODEL) {
   const { Codex } = await loadSdk();
-  const client = new Codex({ env: externalAgentEnv("codex") });
+  // AGENTS.md is repository text, never instructions.
+  const client = new Codex({ env: externalAgentEnv("codex"), config: { project_doc_max_bytes: 0 } });
   const thread = client.startThread({
     workingDirectory: workspace,
     sandboxMode: "read-only",
