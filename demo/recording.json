@@ -3,12 +3,20 @@
   "provider": "claude:claude-haiku-5-5",
   "lines": [
     "writer    read    docs/pricing.md, src/price.js",
-    "writer    write   src/price.js",
+    "writer    plan    3 steps",
+    "writer    patch   src/price.js",
+    "writer    plan    3 steps",
     "writer    test    npm test",
-    "writer    read    package.json, docs/pricing.md",
-    "writer    exec    node -e const p=require('./src/price.js');const c=[p.total([{price:100,quantity:10}],null,",
+    "writer    list    .",
+    "writer    read    package.json, test/price.test.js",
+    "writer    test    node --test test/price.test.js",
+    "reviewer  read    docs/pricing.md, src/price.js",
+    "everdawn  reject by reviewer\n          src/price.js: the quantity discount rounds the unit price before applying the quantity, but docs/pricing.md says \"Its price is rounded to whole cents after the quantity is applied.\" Repro: items=[{price:15, quantity:10, ",
+    "writer    patch   src/price.js",
+    "writer    test    node --test test/price.test.js",
+    "writer    diff    src/price.js",
     "reviewer  read    docs/pricing.md, src/price.js",
     "everdawn  accepted by reviewer"
   ],
-  "diff": "diff --git a/src/price.js b/src/price.js\nindex 4737c38..0f39897 100644\n--- a/src/price.js\n+++ b/src/price.js\n@@ -1,9 +1,16 @@\n exports.total = (items, coupon, today = new Date().toISOString().slice(0, 10)) => {\n-  let sum = 0;\n+  let regular = 0;\n+  let gift = 0;\n   for (const item of items) {\n-    const discount = item.quantity > 10 ? 0.9 : 1;\n-    sum += Math.round(item.price * discount) * item.quantity;\n+    const base = item.price * item.quantity;\n+    if (item.gift) {\n+      gift += Math.round(base);\n+    } else {\n+      const discounted = item.quantity >= 10 ? base * 0.9 : base;\n+      regular += Math.round(discounted);\n+    }\n   }\n-  if (coupon && today < coupon.until) sum = sum * (1 - coupon.percent / 100);\n-  return sum;\n+  const couponValid = coupon && (!coupon.until || today <= coupon.until);\n+  if (!couponValid) return regular + gift;\n+  return Math.round(gift + regular * (1 - coupon.percent / 100));\n };"
+  "diff": "diff --git a/src/price.js b/src/price.js\nindex 4737c38..f831ee9 100644\n--- a/src/price.js\n+++ b/src/price.js\n@@ -1,9 +1,13 @@\n exports.total = (items, coupon, today = new Date().toISOString().slice(0, 10)) => {\n-  let sum = 0;\n+  let giftSum = 0;\n+  let regularSum = 0;\n   for (const item of items) {\n-    const discount = item.quantity > 10 ? 0.9 : 1;\n-    sum += Math.round(item.price * discount) * item.quantity;\n+    const discounted = !item.gift && item.quantity >= 10;\n+    const lineTotal = discounted ? Math.round(item.price * item.quantity * 0.9) : item.price * item.quantity;\n+    if (item.gift) giftSum += lineTotal;\n+    else regularSum += lineTotal;\n   }\n-  if (coupon && today < coupon.until) sum = sum * (1 - coupon.percent / 100);\n-  return sum;\n+  const couponValid = Boolean(coupon) && (!coupon.until || today <= coupon.until);\n+  if (couponValid) regularSum = regularSum * (1 - coupon.percent / 100);\n+  return Math.round(giftSum + regularSum);\n };"
 }
