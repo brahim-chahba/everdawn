@@ -7,7 +7,7 @@
     "everdawn": "src/cli.js"
   },
   "scripts": {
-    "test": "node --test",
+    "test": "node --test test/*.test.js",
     "check": "for f in src/*.js evals/*.js; do node --check \"$f\" || exit 1; done && sh -n src/sandbox.sh",
     "doctor": "sh scripts/doctor.sh"
   },
