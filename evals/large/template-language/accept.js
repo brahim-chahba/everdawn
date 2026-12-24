@@ -14,7 +14,7 @@ const when = (expression, data, expected) => is("{% if " + expression + " %}y{% 
 when("1 == '1'", {}, false); when("a == null", {}, true); when("a != null", { a: 0 }, true); when("0", {}, true); when("''", {}, false); when("a", { a: [] }, false); when("a", { a: {} }, true); when("'0'", {}, true);
 when("'a' < 1", {}, false); when("'10' < '9'", {}, true); when("10 < 9", {}, false); when("null <= null", {}, false); when("2 >= 2", {}, true); when("a < b", { a: true, b: 2 }, false); when("1 > '0'", {}, false);
 when("true or false and false", {}, false); when("true or (false and false)", {}, true); when("false and true or true", {}, true); when("not 1 == 2", {}, true); when("not not a", {}, false); when("not a and b", { b: 1 }, true); when("not (a or b)", { b: 1 }, false);
-is("{{ a or b }}{{ a and b }}{{ not a }}", { a: "x", b: "z" }, "truetruefalse"); let calls = 0; const probe = { get a() { calls += 1; return true; } }; is("{{ true or a }}{{ false and a }}", probe, "truefalse"); assert.equal(calls, 0);
+is("{{ a or b }}{{ a and b }}{{ not a }}", { a: "x", b: "z" }, "truetruefalse"); let calls = 0; const probe = { o: { get a() { calls += 1; return true; } } }; is("{{ true or o.a }}{{ false and o.a }}", probe, "truefalse"); assert.equal(calls, 0);
 const yesno = (value, yes, no) => (value ? yes : no); is("{{ a or b | yesno: 'y', n }}", { b: 1, n: "no" }, "y", { filters: { yesno } });
 is("{{ a | upper }}{{ 'X' | lower }}{{ l | join: '-' }}{{ l | join: '-' | upper }}{{ z | default: 'd' }}{{ 0 | default: 'd' }}{{ e | default: l | count }}{{ 'four' | count }}{{ 7 | count }}{{ 'q' | join: 'x' }}", { a: ["b", null], l: ["p", 1], e: [] }, "B, xp-1P-1d0240q"); is("{{ 'a' | upper }}", {}, "mine", { filters: { upper: () => "mine" } });
 // tags
