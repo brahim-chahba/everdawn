@@ -8,7 +8,7 @@ Everdawn is the foundation for a larger goal: a multi-agent software-engineering
 
 ## Status
 
-Stages 0–8 of the roadmap are built: a working CLI, five provider adapters, a hardened sandbox, a secure extension system, memory and routing, and an agent that corrects and checks its own work. Stage 9, several agents on one run, is built but has not beaten a single agent, so it stays optional. 114 tests, including one end-to-end agent run through the CLI.
+Stages 0–8 of the roadmap are built: a working CLI, five provider adapters, a hardened sandbox, a secure extension system, memory and routing, and an agent that corrects and checks its own work. Stage 9, several agents on one run, is built but has not beaten a single agent, so it stays optional. 121 tests, including one end-to-end agent run through the CLI. See it work: `node demo/demo.mjs` ([demo guide](demo/README.md)).
 
 ## Requirements
 
@@ -67,7 +67,7 @@ Reading: `read` takes `path`, or `paths` for up to 12 files in one step. Each fi
 
 Self-correction: a failed or denied tool call is reported back to the agent. Two denials, or the same failure three times, stop the run; a broken sandbox or event log stops it at once.
 
-Verification: with `--verify`, your command runs first, sandboxed and offline, on a clean copy of the finished work. If it passes, a reviewer with fresh context and read-only tools accepts the change or lists defects. Rejected work goes back for at most two repairs, then the run reports `verified: false` and exits with code 1. Ignored files such as `node_modules` are not in the copy, so the command must work without them.
+Verification: with `--verify`, your command runs first, sandboxed and offline, on a clean copy of the finished work. If it passes, a reviewer with fresh context and read-only tools accepts the change or lists defects. Rejected work goes back for at most two repairs, then the run reports `verified: false` and exits with code 1. Ignored files such as `node_modules` are not in the copy, so the command must work without them. With `--no-review`, nobody notices if the agent weakened your tests.
 
 Team: with `--team`, a planner first reads a copy of the repository and drafts the plan. One writer, the same agent as without `--team`, does the work. Then a reviewer (reads) and a tester (writes and runs its own checks) judge the result at the same time, each in its own disposable copy, and both must accept. They see the task and the files, not the plan or the writer's steps. A tester's verdict counts only after it has run a command, and a reviewer can accept only after reading a file. If the planner fails, the writer works without a plan; if a checker fails, the work is not accepted. All agents share the run's limits and can never do more than its profile allows; `status` lists what each one spent. `--verify` can be added to run your own tests first.
 
@@ -104,6 +104,7 @@ See `Everdawn-vault/Stages/06 - Extensibility.md` for the manifest format.
 src/        CLI, agent loop, policy, tools, sandbox, extensions, MCP client, hooks
 test/       node:test suites (unit, sandbox, end-to-end)
 scripts/    doctor.sh
+demo/       a live demo with an offline fallback
 Everdawn-vault/   design notes, stage records, threat/evidence matrix, diagrams (Obsidian vault)
 ```
 
