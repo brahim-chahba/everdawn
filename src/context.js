@@ -17,7 +17,7 @@ export function contextBudget(provider, env = process.env) {
 }
 
 // The plan always travels in the context header, so its events are not repeated in the history.
-const bookkeeping = new Set(["provider.call.started", "provider.call.completed", "plan.updated", "planning.failed", "verification.completed"]);
+const bookkeeping = new Set(["run.started", "provider.call.started", "provider.call.completed", "plan.updated", "planning.failed", "verification.completed"]);
 
 // The latest verdict, until the run it judged is over.
 export function lastVerification(events) {

@@ -13,6 +13,7 @@ import { assertProvider } from "./providers.js";
 import { roleLogs } from "./roles.js";
 import { compareReports } from "./scorecard.js";
 import { ToolRunner } from "./tools.js";
+import { serveWatch } from "./watch.js";
 import { createRun, homeDirectory, loadRun, observableState, rollback, switchProvider } from "./workspace.js";
 
 try {
@@ -79,7 +80,7 @@ function output(value) {
 }
 
 function usage() {
-  return `Everdawn\n\nCommands:\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider name[:model]]\n      names: codex, claude, cloud, groq, local; for example claude:claude-sonnet-5-5\n  health <provider[:model]> [--workspace path]\n  run <run-id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]\n      [--verify '["npm","test"]' [--verify-provider name[:model]] [--no-review]]\n      [--team [--plan-provider …] [--verify-provider …] [--test-provider …]]    planner, one writer, reviewer and tester\n  switch <run-id> <provider[:model]>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network] [--approve action,...]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n  extension digest <dir>\n  extension add <run-id> <dir>\n  memory list [--repo path]\n  memory add <text> [--global] [--repo path]\n  memory rm <note-id> [--global] [--repo path]\n  eval [--set core|hard|large] [--task id,...]     check the tasks, no model\n  eval --live --provider name[:model] --max-tokens N [--mode baseline|recover|verified|team] [--repeat N] [--set core|hard|large] [--task id,...] [--verify-provider name[:model]] [--concurrency N]\n  eval --live --resume report.json --max-tokens N    run only the attempts that are missing\n  eval review --provider name[:model] --max-tokens N [--role reviewer|tester] [--set hard|large] [--repeat N] [--concurrency N]    does this checker catch known bugs?\n  eval compare a.json b.json\n`;
+  return `Everdawn\n\nCommands:\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider name[:model]]\n      names: codex, claude, cloud, groq, local; for example claude:claude-sonnet-5-5\n  health <provider[:model]> [--workspace path]\n  run <run-id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]\n      [--verify '["npm","test"]' [--verify-provider name[:model]] [--no-review]]\n      [--team [--plan-provider …] [--verify-provider …] [--test-provider …]]    planner, one writer, reviewer and tester\n  switch <run-id> <provider[:model]>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network] [--approve action,...]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n  watch [--port N] [--host address]    Mission Control: follow the runs in a browser, read-only\n  extension digest <dir>\n  extension add <run-id> <dir>\n  memory list [--repo path]\n  memory add <text> [--global] [--repo path]\n  memory rm <note-id> [--global] [--repo path]\n  eval [--set core|hard|large] [--task id,...]     check the tasks, no model\n  eval --live --provider name[:model] --max-tokens N [--mode baseline|recover|verified|team] [--repeat N] [--set core|hard|large] [--task id,...] [--verify-provider name[:model]] [--concurrency N]\n  eval --live --resume report.json --max-tokens N    run only the attempts that are missing\n  eval review --provider name[:model] --max-tokens N [--role reviewer|tester] [--set hard|large] [--repeat N] [--concurrency N]    does this checker catch known bugs?\n  eval compare a.json b.json\n`;
 }
 
 async function main(argv) {
@@ -105,6 +106,11 @@ async function main(argv) {
     let ids = [];
     try { ids = await readdir(path.join(homeDirectory(), "runs")); } catch (error) { if (error.code !== "ENOENT") throw error; }
     output({ runs: ids.sort() });
+    return;
+  }
+  if (command === "watch") {
+    const { port, host } = await serveWatch({ port: count(args, "--port") ?? 4173, host: option(args, "--host", "127.0.0.1") });
+    process.stdout.write(`Mission Control: http://localhost:${port}${host === "127.0.0.1" ? "" : ` (listening on ${host})`}\nCtrl+C stops it; the agents are not affected.\n`);
     return;
   }
   // Registering extensions is a human CLI action only; the agent's tool surface has no such tool.

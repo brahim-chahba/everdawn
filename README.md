@@ -8,7 +8,7 @@ Everdawn is the foundation for a larger goal: a multi-agent software-engineering
 
 ## Status
 
-Stages 0–8 of the roadmap are built: a working CLI, five provider adapters, a hardened sandbox, a secure extension system, memory and routing, and an agent that corrects and checks its own work. Stage 9, several agents on one run, is built but has not beaten a single agent, so it stays optional. 121 tests, including one end-to-end agent run through the CLI. See it work: `node demo/demo.mjs` ([demo guide](demo/README.md)).
+Stages 0–8 of the roadmap are built: a working CLI, five provider adapters, a hardened sandbox, a secure extension system, memory and routing, and an agent that corrects and checks its own work. Stage 9, several agents on one run, is built but has not beaten a single agent, so it stays optional. 123 tests, including one end-to-end agent run through the CLI. See it work: `node demo/demo.mjs` ([demo guide](demo/README.md)).
 
 ## Requirements
 
@@ -30,6 +30,8 @@ node src/cli.js status <run-id>           # files changed, diff, recent events, 
 node src/cli.js switch <run-id> codex     # continue with another provider
 node src/cli.js rollback <run-id>         # back to the baseline checkpoint
 ```
+
+Watch it live: `node src/cli.js watch` in a second terminal serves Mission Control at http://localhost:4173: each agent's state, the plan, events, code changes, refusals and tokens, read from the event log. It is read-only and answers only this computer. Inside a container, publish the port to `127.0.0.1` only and add `--host 0.0.0.0`; other computers that reach the port could read your code.
 
 Every run works on its own git clone under `.everdawn/runs/<id>/`; your repository is never modified.
 

@@ -212,6 +212,10 @@ export async function runAgent(run, tools, task, options = {}) {
     await switchProvider(run, decision.to);
   };
   const shared = { runAgent, providerCall: options.providerCall, budget, retryDelayMs: options.retryDelayMs }; // by all helpers
+  if (!role) {
+    const helpers = [options.plan && "planner", verify?.review && "reviewer", verify?.test && "tester"].filter(Boolean);
+    await run.log.append("run.started", { task, helpers, verifyCommand: verify?.command });
+  }
   let planned = false;
   if (options.plan) {
     const provider = options.plan.provider ?? routing?.phases.plan ?? await currentProvider(run);

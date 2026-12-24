@@ -1,0 +1,214 @@
+import { access, readFile, readdir, stat } from "node:fs/promises";
+import { createServer } from "node:http";
+import path from "node:path";
+import { tokensUsed } from "./agent.js";
+import { roleLogs } from "./roles.js";
+import { git, homeDirectory, loadRun } from "./workspace.js";
+
+// Mission Control: a local page that follows a run. It only reads, so it cannot disturb the agents,
+// and everything it shows comes from the event log or from git.
+
+const clip = (text, max = 240) => (text.length > max ? `${text.slice(0, max)}…` : text);
+const oneLine = (text) => clip(String(text ?? "").replace(/\s+/g, " ").trim());
+const VERBS = { list: "Lists files", search: "Searches for", read: "Reads", write: "Writes", patch: "Edits", exec: "Runs", test: "Runs tests:", diff: "Looks at its changes", history: "Reads the history", mcp: "Uses extension" };
+// Written by Everdawn itself, not by an agent.
+const HARNESS = new Set(["run.started", "verification.completed", "planning.failed", "provider.switch", "run.stopped"]);
+const terminal = (event) => ["run.completed", "run.stopped"].includes(event.type);
+
+function action({ tool, args = {} }) {
+  const target = args.query ?? args.path ?? args.paths?.join(", ") ?? (Array.isArray(args.command) ? args.command.join(" ") : undefined) ?? args.server ?? "";
+  return oneLine(`${VERBS[tool] ?? tool} ${target === "." ? "" : target}`);
+}
+
+// One sentence per event worth showing; null for the rest.
+function sentence({ type, data }) {
+  switch (type) {
+    case "run.started": return ["start", `New task: ${oneLine(data.task)}`];
+    case "tool.request": return ["act", action(data)];
+    case "tool.result": {
+      const { code, stopReason } = data.result ?? {};
+      if (code === undefined || code === 0) return null;
+      return ["warn", `Command failed: ${stopReason === "exit" ? `code ${code}` : stopReason}`];
+    }
+    case "policy.decision": return data.allowed ? null : ["refused", `Refused ${data.tool}: ${oneLine(data.reason)}`];
+    case "tool.error": return ["warn", `Not done: ${oneLine(data.error)}`];
+    case "plan.updated": return data.planner ? null : ["plan", `Plan: ${data.steps.filter((step) => step.status === "done").length} of ${data.steps.length} steps done`];
+    case "planning.failed": return ["warn", `No plan: ${oneLine(data.error)}`];
+    case "provider.call.failed": return ["warn", `Model call failed: ${oneLine(data.error)}`];
+    case "provider.switch": return ["switch", `Model changed from ${data.from} to ${data.to}`];
+    case "rollback.completed": return ["switch", "Went back to a checkpoint"];
+    case "verification.completed": {
+      if (data.verdict === "accept") return ["accept", "Check passed"];
+      if (data.verdict === "reject") return ["reject", `Sent back: ${oneLine(data.defects?.[0])}`];
+      return ["warn", `Check not finished: ${oneLine(data.error ?? data.stopped)}`];
+    }
+    case "run.completed": {
+      if (data.steps) return ["plan", `Plan ready: ${data.steps.length} steps`];
+      if (data.verdict) return data.verdict === "accept" ? ["accept", "Accepts the work"] : ["reject", `Rejects: ${oneLine(data.defects?.[0])}`];
+      return ["accept", "Finished"];
+    }
+    case "run.stopped": return ["reject", `Stopped: ${data.reason}`];
+    default: return null;
+  }
+}
+
+// Where the run stands, read from the writer's events alone.
+function phaseOfRun(events, working) {
+  let phase = "waiting";
+  for (const { type, data } of events) {
+    if (type === "run.started") phase = "writing";
+    else if (type === "checkpoint.created" && data.reason === "plan") phase = "planning";
+    else if (type === "plan.updated" || type === "planning.failed") phase = "writing";
+    else if (type === "provider.call.started" && phase !== "repairing") phase = "writing";
+    else if (type === "provider.decision" && data.decision.kind === "final") phase = "checking";
+    else if (type === "verification.completed" && data.verdict === "reject") phase = "repairing";
+    else if (type === "run.completed") phase = data.verified ? "accepted" : "finished";
+    else if (type === "run.stopped") phase = "failed";
+  }
+  return ["planning", "writing", "checking", "repairing"].includes(phase) && !working ? "interrupted" : phase;
+}
+
+function helperStatus(events, working) {
+  const last = events.findLast((event) => !["policy.decision", "provider.decision"].includes(event.type));
+  if (last.type === "run.completed") return last.data.verdict ?? "done";
+  if (last.type === "run.stopped" || !working) return "stopped";
+  return last.type === "tool.request" ? "acting" : "thinking";
+}
+
+const model = (events) => events.findLast((event) => event.data.provider)?.data.provider ?? null;
+
+// Pure: the whole screen for one run. `helpers` are the logs of planner, reviewer and tester.
+export function missionState(events, helpers = [], working = false) {
+  // A run can be given several tasks one after another; the screen shows the latest.
+  const start = Math.max(0, events.findLastIndex((event) => event.type === "run.started"));
+  const own = events.slice(start);
+  const began = own[0]?.time ?? "";
+  const mine = helpers.filter((helper) => helper.events[0].time >= began);
+  const phase = phaseOfRun(own, working);
+  const expected = own[0]?.type === "run.started" ? own[0].data.helpers : [...new Set(mine.map((helper) => helper.agent))];
+
+  // Commands typed by a person land in the same log, before the agent's first call or after its end.
+  let byHand = own[0]?.type !== "run.started";
+  const stream = own.flatMap((event) => {
+    if (event.type === "provider.call.started" || event.data.reason === "plan") byHand = false;
+    const line = sentence(event);
+    const entry = line && { time: event.time, agent: byHand ? "you" : HARNESS.has(event.type) ? "everdawn" : "writer", kind: line[0], text: line[1] };
+    if (terminal(event)) byHand = true;
+    return entry ? [entry] : [];
+  });
+  for (const helper of mine) for (const event of helper.events) {
+    const line = sentence(event);
+    if (line) stream.push({ time: event.time, agent: helper.agent, kind: line[0], text: line[1] });
+  }
+  stream.sort((a, b) => a.time.localeCompare(b.time));
+
+  const card = (role) => {
+    const logs = role === "writer" ? [own] : mine.filter((helper) => helper.agent === role).sort((a, b) => a.events[0].time.localeCompare(b.events[0].time)).map((helper) => helper.events);
+    const latest = logs.at(-1);
+    let status = "waiting";
+    if (role === "writer") {
+      const last = own.findLast((event) => ["tool.request", "provider.call.started"].includes(event.type));
+      if (["accepted", "finished"].includes(phase)) status = "done";
+      else if (["failed", "interrupted"].includes(phase)) status = "stopped";
+      else if (["writing", "repairing"].includes(phase)) status = own.at(-1) === last && last.type === "tool.request" ? "acting" : "thinking";
+    } else if (latest) status = helperStatus(latest, working);
+    return {
+      role, status, model: latest ? model(latest) : null,
+      now: role === "writer" && phase === "checking" ? "Handed its work over" : stream.findLast((entry) => entry.agent === role)?.text ?? "",
+      rounds: role === "writer" ? undefined : logs.length,
+      tokens: logs.reduce((sum, log) => sum + tokensUsed(log).tokensUsed, 0),
+    };
+  };
+  const agents = ["planner", "writer", "reviewer", "tester"].filter((role) => role === "writer" || expected.includes(role)).map(card);
+
+  const everything = [...own, ...mine.flatMap((helper) => helper.events)];
+  const checks = own.filter((event) => event.type === "verification.completed").map(({ data }) => ({ verdict: data.verdict, by: data.source, tests: data.tests && { command: data.tests.command.join(" "), passed: data.tests.code === 0 }, defects: data.defects ?? [] }));
+  const end = own.findLast(terminal);
+  const stop = phase === "failed" ? end.data.error ?? end.data.reason : phase === "interrupted" ? own.findLast((event) => event.data.error)?.data.error : undefined;
+  return {
+    task: own[0]?.data.task ?? null, phase, started: began || null,
+    ended: ["accepted", "finished", "failed"].includes(phase) ? end.time : null,
+    lastEvent: stream.at(-1)?.time ?? null,
+    tokens: agents.reduce((sum, agent) => sum + agent.tokens, 0),
+    estimated: tokensUsed(everything).estimatedCalls > 0,
+    agents, checks, repairs: checks.filter((check) => check.verdict === "reject").length,
+    plan: own.findLast((event) => event.type === "plan.updated")?.data.steps ?? [],
+    guard: {
+      allowed: everything.filter((event) => event.type === "policy.decision" && event.data.allowed).length,
+      refused: stream.filter((entry) => entry.kind === "refused"),
+    },
+    summary: phase === "accepted" || phase === "finished" ? end.data.summary : undefined,
+    reason: stop && oneLine(stop),
+    events: stream.slice(-200),
+  };
+}
+
+const exists = (file) => access(file).then(() => true, () => false);
+const MAX_NEW_FILES = 20;
+
+// The whole change, new files included. git reads them, so a planted link shows its target's name, never its content.
+async function changes(run) {
+  const [tracked, names] = await Promise.all([
+    git(run.workspace, ["diff", "HEAD"]),
+    git(run.workspace, ["ls-files", "--others", "--exclude-standard", "-z"]),
+  ]);
+  const created = names.split("\0").filter((name) => name && !name.endsWith("/"));
+  const added = await Promise.all(created.slice(0, MAX_NEW_FILES).map((name) => git(run.workspace, ["diff", "--no-index", "--", "/dev/null", name], false)));
+  const hidden = created.length - added.length;
+  return clip([tracked, ...added, hidden > 0 ? `… and ${hidden} more new files` : ""].filter(Boolean).join("\n"), 60_000);
+}
+
+async function listRuns(home) {
+  let ids = [];
+  try { ids = await readdir(path.join(home, "runs")); } catch (error) { if (error.code !== "ENOENT") throw error; }
+  const runs = await Promise.all(ids.map(async (id) => {
+    try {
+      const [{ mtimeMs }, text] = await Promise.all([stat(path.join(home, "runs", id, "events.jsonl")), readFile(path.join(home, "runs", id, "run.json"), "utf8")]);
+      return { id, project: path.basename(JSON.parse(text).source), changed: mtimeMs };
+    } catch { return null; } // being created, or not a run
+  }));
+  return runs.filter(Boolean).sort((a, b) => b.changed - a.changed);
+}
+
+async function showRun(id, home, cache) {
+  const run = await loadRun(id, home);
+  const base = { id, project: path.basename(run.source), profile: run.profile };
+  let events, helpers;
+  try {
+    [events, helpers] = await Promise.all([run.log.read(), roleLogs(run)]);
+  } catch (error) {
+    if (/integrity failure/.test(error.message)) return { ...base, tampered: error.message };
+    throw error;
+  }
+  // The workspace only changes between two of the writer's events.
+  if (cache.id !== id || cache.seq !== events.length) Object.assign(cache, { diff: await changes(run).catch((error) => `Changes not available: ${error.message}`), id, seq: events.length });
+  return { ...base, ...missionState(events, helpers, await exists(path.join(run.directory, "writer.lock"))), entries: events.length + helpers.reduce((sum, helper) => sum + helper.events.length, 0), diff: cache.diff };
+}
+
+export async function serveWatch({ home = homeDirectory(), port = 4173, host = "127.0.0.1" } = {}) {
+  process.env.GIT_OPTIONAL_LOCKS = "0"; // `git status` and `diff` must not write to a workspace in use
+  const page = await readFile(path.join(import.meta.dirname, "watch.html"));
+  const cache = {};
+  const server = createServer(async (request, response) => {
+    const send = (code, type, body) => response.writeHead(code, {
+      "content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
+    }).end(body);
+    const json = (code, value) => send(code, "application/json", JSON.stringify(value));
+    // Another site can point its own name at this computer; only local names may read the runs.
+    if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(request.headers.host ?? "")) return json(403, { error: "Open this page as localhost" });
+    if (request.method !== "GET") return json(405, { error: "Read-only" });
+    try {
+      if (request.url === "/") return send(200, "text/html; charset=utf-8", page);
+      const runs = await listRuns(home);
+      if (request.url === "/api/runs") return json(200, runs);
+      const id = request.url.match(/^\/api\/runs\/([\w-]+)$/)?.[1];
+      if (!runs.some((run) => run.id === id)) return json(404, { error: "No such run" });
+      return json(200, await showRun(id, home, cache));
+    } catch (error) {
+      return json(500, { error: error.message });
+    }
+  });
+  await new Promise((resolve, reject) => server.once("error", reject).listen(port, host, resolve));
+  return { server, port: server.address().port, host };
+}
