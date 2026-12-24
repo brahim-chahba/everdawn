@@ -129,6 +129,7 @@ function promptFor(task, state, skills = [], nonce = "", servers = [], memory = 
 const MAX_IDENTICAL_FAILURES = 3;
 const MAX_DENIALS = 2;
 const MAX_BAD_CALLS = 3;
+const MAX_LOST_CONNECTIONS = 6; // a computer that wakes up needs a while to get its network back
 const MAX_BUSY_WAITS = 20;
 const RETRYABLE = new Set(["network", "invalid-response"]);
 
@@ -282,8 +283,9 @@ export async function runAgent(run, tools, task, options = {}) {
           continue;
         }
         badCalls += 1;
+        const lost = failure.category === "network" && !/timed out/.test(failure.message);
         // The logged failure is part of the next prompt, so the model can correct a malformed reply.
-        if (options.recover === false || !RETRYABLE.has(failure.category) || badCalls >= MAX_BAD_CALLS) throw error;
+        if (options.recover === false || !RETRYABLE.has(failure.category) || badCalls >= (lost ? MAX_LOST_CONNECTIONS : MAX_BAD_CALLS)) throw error;
         if (failure.category === "network") {
           const wait = Math.min((options.retryDelayMs ?? 5_000) * badCalls ** 2, budget.deadline - Date.now());
           await new Promise((resolve) => setTimeout(resolve, Math.max(0, wait)));

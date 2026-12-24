@@ -205,6 +205,15 @@ test("a busy provider is waited for, without spending steps or tokens", async ()
   await assert.rejects(runAgent(stuck.run, new ToolRunner(stuck.run), "task", { retryDelayMs: 1, providerCall }), /Rate limit/);
 });
 
+test("a lost connection gets more patience than a hung or malformed call", async () => {
+  for (const [message, expected] of [["Connection error.", 6], ["Request timed out", 3]]) {
+    const { run } = await fixture();
+    let calls = 0;
+    await assert.rejects(runAgent(run, new ToolRunner(run), "task", { retryDelayMs: 1, providerCall: async () => { calls += 1; throw new Error(message); } }));
+    assert.equal(calls, expected);
+  }
+});
+
 test("eval skips, rather than scores, an attempt ended by the connection", async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), "everdawn-eval-"));
   const report = await evaluate({ home, provider: "local", maxTokens: 1e6, tasks: [CORPUS[0].id], repeat: 5, retryDelayMs: 1, providerCall: async () => { throw new Error("Connection error."); } });

@@ -161,7 +161,7 @@ sandboxTest("team evaluation counts every agent's tokens and skips a dropped con
   assert.deepEqual([result.success, result.claimed, result.tokens, result.planned], [true, true, 700, true]);
   assert.deepEqual(result.reviews, [{ verdict: "accept", correct: true, by: { reviewer: "accept", tester: "accept" } }]);
   const drop = () => { throw new Error("Connection error."); };
-  const dropped = await attempt([drop, drop, drop]);
+  const dropped = await attempt(Array(6).fill(drop));
   assert.deepEqual([dropped.answers.scored, dropped.skipped.length], [0, 1]);
 });
 
