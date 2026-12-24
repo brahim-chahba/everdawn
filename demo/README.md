@@ -26,7 +26,7 @@ node demo/demo.mjs --fast                               # one full rehearsal, ab
 | 4:30 | Step 3 | "Now assume the AI is hostile. No internet, no files outside, no more rights than you gave." |
 | 6:00 | Step 4 | "I change one word in the record. Everdawn notices." |
 | 7:00 | Step 5 | "The original was never touched. A person decides." |
-| 7:30 | State page, results | The measured numbers, including the one that went against us: a full team of agents cost more and did not do better, so it is not the default. |
+| 7:30 | State page, results | On a harder task the agent said "finished" too early in all three reviewed attempts. The reviewer caught all four wrong versions and the agent repaired them. Then say what went against us: one agent alone also got there for fewer tokens, and a full team of agents cost more and did not do better, so it is not the default. |
 | 9:00 | State page, next steps | The ask, below. |
 
 If time is short, show steps 2 and 3.

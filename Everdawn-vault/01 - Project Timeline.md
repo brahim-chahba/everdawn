@@ -18,7 +18,7 @@ status: active
 | 6. Extensibility | Complete | [[06 - Extensibility]] | Manifest + digest pinning, capability scopes, fenced untrusted skills, sandboxed MCP client, sandboxed veto-only lifecycle hooks. |
 | 7. Intelligence | Complete | [[07 - Intelligence]] | Per-provider context budget (−77% prompt tokens on a measured run), plans that survive provider switches, layered global + per-repo memory (agent writes repo scope only), owner-ruled phase routing and failure fallback. |
 | 8. Self-correction | Complete on SubQ; Codex round incomplete | [[08 - Self-correction]] | Tool errors fed back with stop rules, token/time limits, tests-then-reviewer verification with bounded repairs, 8-task evaluation corpus. Live on SubQ: baseline 14/24, recover 23/24, verified 24/24. |
-| 9. Multi-agent development | Built; benefit not shown | [[09 - Multi-agent]] | Done: locked event log, one writer per run, planner → writer → reviewer and tester. On two larger tasks all setups solved everything and the team used about 32% more tokens, so a single agent stays the default. Open: the two harder tasks for the team. |
+| 9. Multi-agent development | Built; benefit not shown | [[09 - Multi-agent]] | Done: locked event log, one writer per run, planner → writer → reviewer and tester. On two larger tasks all setups solved everything and the team used about 32% more tokens, so a single agent stays the default. With a reviewer, Haiku repaired all 4 wrong versions it had called finished (3/3 solved; alone also 3/3). Open: the two harder tasks for the team. |
 | 10. Productization | Planned | — | TUI, daemon, IDE client, remote runners, stronger isolation, organization policy. |
 
 ## Current position

@@ -4,7 +4,7 @@ tags:
   - stage
   - stage-9
 stage: 9
-state: built; benefit not shown
+state: built; reviewer repairs shown, team benefit not shown
 updated: 2026-12-24
 ---
 
@@ -72,7 +72,20 @@ Yes, the reviewer can. Claude Haiku 5.5 judged both failed template solutions, t
 - Haiku also found a real bug in our reference solution (a mistake in `elsif` was reported at the `if`). It is fixed, and both rules are now checked. The control in the table is the fixed version.
 - The one rejection of the correct solution is arguable: "src/mail.js must keep working unchanged" conflicts with the new escaping when a name contains `&`. The task text should be clearer.
 - The tester costs the most time and missed most. The reviewer looks like the more useful checker.
-- This shows detection only, on one task. Whether the writer then repairs the bug is not tested.
+
+### From start to finish
+
+Template task, Claude Haiku 5.5 as writer and reviewer, 3 attempts per setup, 24 Dec 2026, commit `3127102`, 3.9M tokens:
+
+| Setup | Solved | Average tokens |
+|---|---|---|
+| One agent | 3/3 | 492k |
+| Agent + reviewer | 3/3 | 802k |
+
+- In all three reviewed attempts the first "finished" was wrong. The reviewer rejected all 4 wrong versions and accepted only the 3 correct ones; the writer repaired its work each time, once in two rounds.
+- One agent alone solved the task just as often for fewer tokens, so this does not show a higher solve rate. It shows that wrong "finished" claims are caught and repaired.
+- One task and three attempts per setup: an indication, not a proof.
+- Recommendation: use `--verify` for work that matters.
 
 ## Design
 
@@ -115,7 +128,5 @@ Yes, the reviewer can. Claude Haiku 5.5 judged both failed template solutions, t
 
 ## Next
 
-- Run the template task with a reviewer to the end: does the writer repair what the reviewer finds?
-- Make the template task clear about src/mail.js.
 - Complete the template and calendar tasks for all setups, at least 3 rounds.
 - Test the reviewer and tester on SubQ with the planted bugs of the larger set.
