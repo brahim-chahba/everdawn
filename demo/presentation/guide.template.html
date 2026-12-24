@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Everdawn talk: team guide</title>
+<meta name="claude:search" content="Study and rehearsal guide for Siham and Brahim's 10-minute Everdawn presentation: who says what on each slide, plain explanations, likely questions, the live demo steps, the backup plan and the numbers to remember. Also: speaker notes, runbook.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@@FONTS@@
+:root{color-scheme:light;--ground:#fff;--soft-bg:#F5F5F7;--ink:#111;--soft:#55555E;--line:#DCDCE2;--siham:#7446F0;--brahim:#D03614;--ok:#14803C;--warn:#FFF3C4}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--ground:#17171A;--soft-bg:#222227;--ink:#F1F1F3;--soft:#B3B3BC;--line:#3A3A42;--siham:#B39BFF;--brahim:#FF9077;--ok:#6BD18F;--warn:#443A12}}
+:root[data-theme=dark]{color-scheme:dark;--ground:#17171A;--soft-bg:#222227;--ink:#F1F1F3;--soft:#B3B3BC;--line:#3A3A42;--siham:#B39BFF;--brahim:#FF9077;--ok:#6BD18F;--warn:#443A12}
+*{box-sizing:border-box}body{margin:0;background:var(--ground);color:var(--ink);font:400 17px/1.55 'DM Sans',system-ui,sans-serif}
+main{max-width:1060px;margin:auto;padding:48px 24px 80px}
+h1,h2,h3{font-family:'Bricolage Grotesque',system-ui,sans-serif;line-height:1.12;text-wrap:balance;margin:0}
+h1{font-size:clamp(34px,6vw,56px);font-weight:800}h2{font-size:32px;font-weight:800;margin:64px 0 16px}h3{font-size:24px}h4{margin:0 0 4px;font-size:16px;color:var(--soft)}
+p{margin:0 0 14px;max-width:68ch}.intro{font-size:20px;margin-top:16px}a{color:inherit}
+table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:9px 16px 9px 0;border-bottom:1px solid var(--line);vertical-align:top}td:first-child,td:last-child{font-variant-numeric:tabular-nums}
+.wide{overflow-x:auto}
+article{padding:28px 0;border-top:1px solid var(--line);scroll-margin-top:12px}article header{margin-bottom:14px}.meta{margin:4px 0 0;font-weight:700}
+.siham .meta{color:var(--siham)}.brahim .meta,.both .meta{color:var(--brahim)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:36px}.say{font-size:19px;background:var(--soft-bg);padding:18px 20px;border-radius:12px}
+dt{font-weight:700}dd{margin:0 0 12px;color:var(--soft)}.cue{background:var(--warn);padding:10px 16px;border-radius:8px;font-weight:700}
+pre{background:var(--soft-bg);padding:14px 16px;border-radius:10px;overflow-x:auto;font:500 15px/1.5 'DM Mono',monospace;margin:0 0 16px}code{font:500 .92em 'DM Mono',monospace}
+.big{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:22px}.big b{display:block;font:800 40px/1.1 'Bricolage Grotesque',sans-serif}.big span{color:var(--soft)}
+li{margin:0 0 8px;max-width:70ch}
+@media (max-width:760px){.two{grid-template-columns:1fr;gap:16px}}
+@media print{article{break-inside:avoid}}
+</style></head><body><main>
+<h1>“Finished,” says the AI. Is it?</h1>
+<p class="intro">Everything Siham and Brahim need for the talk. It lasts @@TOTAL@@ with the demo, which leaves a little room in a 10-minute slot.</p>
+
+<h2>The story in five sentences</h2>
+<ol><li>AI agents write useful code, but they say “finished” when it is wrong, reach too far and leave no proof.</li><li>A model only proposes. The software around it, the harness, decides.</li><li>Everdawn sends every action through a gate, runs commands in a sandbox and seals every step in a log.</li><li>Seeing its own errors took an agent from 14 to 23 of 24 solved. A reviewer caught 44 of 48 planted bugs.</li><li>A full team of agents has not shown a benefit yet, and we say so.</li></ol>
+
+<h2>Who speaks when</h2>
+<div class="wide"><table><thead><tr><th>Start</th><th>Slide</th><th>Speaker</th><th>Length</th></tr></thead><tbody>@@ROWS@@</tbody></table></div>
+
+<h2>Numbers to know by heart</h2>
+<div class="big"><div><b>46% / 33%</b><span>of developers distrust / trust the accuracy of AI</span></div><div><b>3 of 3</b><span>first “finished” claims wrong, in one test</span></div><div><b>14 → 23</b><span>of 24 solved, once the agent sees its errors</span></div><div><b>44 of 48</b><span>planted bugs caught; 2 of 24 correct changes rejected</span></div><div><b>+32%</b><span>tokens for a team, with the same result</span></div><div><b>1.8 to 5.1×</b><span>the cost of teams, measured by Vals AI</span></div></div>
+
+<h2>Slide by slide</h2>
+<p>Don't learn the text word for word. Know the first and the last sentence of each slide, and tell the rest in your own words. In the deck, <b>N</b> shows these notes.</p>
+@@PARTS@@
+
+<h2 id="demo">Demo runbook</h2>
+<p>You need three windows: the slides, Mission Control in the browser, and a terminal with a large font. Commands run in the project folder.</p>
+<h3>30 minutes before</h3>
+<pre>npm run doctor                                   # tools and sandbox
+node src/cli.js health claude:claude-haiku-5-5   # login and network
+node src/cli.js watch                            # Mission Control, leave it open
+bash demo/presentation/demo.sh start             # one full rehearsal run</pre>
+<p>This rehearsal run stays in Mission Control's list. It is your backup. Turn off sleep and notifications.</p>
+<h3>During the talk</h3>
+<ol>
+<li><b>Before you begin:</b> type the start command in the terminal, but don't press Enter.</li>
+<li><b>At slide 9, “14 to 23”:</b> Siham presses Enter. The run needs about two minutes, so it is still working, or has just finished, when the demo starts.
+<pre>bash demo/presentation/demo.sh start</pre></li>
+<li><b>At the demo slide:</b> show Mission Control. Point at the agents, then the events, then the code changes.</li>
+<li><b>Attack:</b> Brahim runs this in a second terminal tab. Press Enter for each part.
+<pre>bash demo/presentation/demo.sh attack</pre>Expect <code>BLOCKED</code> four times, then <code>DETECTED</code> and <code>UNTOUCHED</code>.</li>
+<li><b>Finish:</b> return to Mission Control and read the result aloud. Then show the last slide.</li>
+</ol>
+<h3>If something goes wrong</h3>
+<div class="wide"><table><tbody>
+<tr><td>No network, or the AI doesn't answer</td><td>Choose the rehearsal run in Mission Control's list and say: “This run is from this morning.” The attacks need no network.</td></tr>
+<tr><td>The run is still working at the end</td><td>Say so, then choose the rehearsal run to show a finished one.</td></tr>
+<tr><td>Everdawn reports a failure</td><td>“It failed, and it tells us. That is what we built it for.” Then show the rehearsal run.</td></tr>
+<tr><td>The browser or the laptop fails</td><td>Present <code>deck.pdf</code>. The demo slide has a picture of a real run.</td></tr>
+</tbody></table></div>
+
+<h2>Words to explain in one sentence</h2>
+<dl><dt>Token</dt><dd>A piece of text, about three quarters of a word. AI use is counted and paid in tokens.</dd><dt>Policy</dt><dd>The list of what is allowed for this task. The gate applies it.</dd><dt>Checkpoint</dt><dd>A saved state of the code that you can return to.</dd><dt>Hash chain</dt><dd>Each log entry holds a fingerprint of the one before, so a later change breaks the chain.</dd><dt>Prompt injection</dt><dd>Text hidden in a file that tries to give the agent orders.</dd><dt>Linux namespaces</dt><dd>A Linux feature that gives a program its own small view of the computer. Containers use it too.</dd><dt>Hidden check</dt><dd>A test the agent never sees. It decides whether a task is really solved.</dd></dl>
+
+<h2>Never say</h2>
+<ul><li>“A team of agents is better.” We haven't shown it.</li><li>“Everdawn is better than Claude Code or Codex.” We haven't compared them.</li><li>“The log can't be changed.” Say: “A change shows.”</li><li>“The sandbox is unbreakable.” Say: “It adds a strong barrier.”</li><li>“It works for every project.” Our tests are small.</li></ul>
+
+<h2>Three rehearsals</h2>
+<ol><li><b>Alone:</b> read your slides, then explain each one without looking.</li><li><b>Together, no demo:</b> practise the two handovers and stay under seven minutes.</li><li><b>Everything, with a timer:</b> live demo included. Then swap roles once, so that either of you can cover for the other.</li></ol>
+</main></body></html>

@@ -171,7 +171,9 @@ async function refresh() {
       $("pick").replaceChildren(new Option("the newest activity", ""), ...ids.map((run) => new Option(`${run.project}, ${run.id.slice(0, 10)} ${run.id.slice(11, 16).replace("-", ":")} UTC (${run.id.slice(-6)})`, run.id)));
       $("pick").value = ids.some((run) => run.id === chosen) ? chosen : "";
     }
-    const id = $("pick").value || runs[0]?.id;
+    // Without a choice, stay with a task until it ends, so another run cannot take the screen.
+    const busy = ["planning", "writing", "checking", "repairing"].includes(state?.phase) && runs.some((run) => run.id === state.id);
+    const id = $("pick").value || (busy ? state.id : runs[0]?.id);
     if (!id) { $("main").hidden = true; notice("No runs yet. Create one with: everdawn create <project>", true); return; }
     state = await get(`/api/runs/${id}`);
     $("main").hidden = Boolean(state.tampered);
