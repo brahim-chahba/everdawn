@@ -56,8 +56,23 @@ Larger set (`--set large`: 4 small projects with written rules and hidden checks
 - Do not compare the first column: only the single agent was scored on the template and calendar tasks. The others lost those attempts to calls over 10 minutes or to the spending cap.
 - On the two shared tasks every setup solved everything, so the team only cost more (about 32% more tokens).
 - The checkers accepted all 7 results they judged, and all 7 were correct. They had nothing to catch, so no repair took place.
-- The single agent failed the template task twice with the same bug (`constructor` accepted as a filter, though docs/errors.md calls an unknown filter a mistake) and claimed success both times. This is the case a checker should catch; it is not tested yet.
+- The single agent failed the template task twice with the same bug (`constructor` accepted as a filter, though docs/errors.md calls an unknown filter a mistake) and claimed success both times. The next section tests whether a checker catches it.
 - Codex as reviewer on the planted bugs of this set: 10 of 15 judged before the token cap, 7 of 7 bugs caught. It also rejected all 3 reference solutions, mostly for real gaps, since fixed.
+
+## Can a checker catch what the single agent missed?
+
+Yes, the reviewer can. Claude Haiku 5.5 judged both failed template solutions, twice in each role (1.9M tokens with the control).
+
+| Haiku as | Failed solutions rejected for a real bug | Named the `constructor` bug | Correct solution rejected |
+|---|---|---|---|
+| Reviewer | 4/4 | 3/4 | 1/2 |
+| Tester | 1/4 | 1/4 | 0/2 |
+
+- The fourth reviewer verdict named another real bug: `loop.parent` returned a data field called `loop`.
+- Haiku also found a real bug in our reference solution (a mistake in `elsif` was reported at the `if`). It is fixed, and both rules are now checked. The control in the table is the fixed version.
+- The one rejection of the correct solution is arguable: "src/mail.js must keep working unchanged" conflicts with the new escaping when a name contains `&`. The task text should be clearer.
+- The tester costs the most time and missed most. The reviewer looks like the more useful checker.
+- This shows detection only, on one task. Whether the writer then repairs the bug is not tested.
 
 ## Design
 
@@ -97,6 +112,7 @@ Larger set (`--set large`: 4 small projects with written rules and hidden checks
 
 ## Next
 
-- Give the two failed template solutions to the reviewer and the tester: do they find the bug?
-- Then complete the template and calendar tasks for all setups, at least 3 rounds.
+- Run the template task with a reviewer to the end: does the writer repair what the reviewer finds?
+- Make the template task clear about src/mail.js.
+- Complete the template and calendar tasks for all setups, at least 3 rounds.
 - Test the reviewer and tester on SubQ with the planted bugs of the larger set.

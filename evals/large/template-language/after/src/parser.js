@@ -16,14 +16,14 @@ exports.parse = (text, partial) => {
     const open = stack.at(-1);
     const bare = () => { if (rest) fail("Unexpected text after " + name); };
     if (name === "if") {
-      const node = { type: "if", branches: [{ test: parseExpression(rest, fail), body: [] }], position };
+      const node = { type: "if", branches: [{ test: parseExpression(rest, fail), body: [], position }], position };
       body.push(node);
       stack.push({ node, outer: body, last: false });
       body = node.branches[0].body;
     } else if (name === "elsif" || name === "else") {
       if (open?.node.type !== "if" || open.last) fail("Unexpected " + name);
       if (name === "else") { bare(); open.last = true; }
-      const branch = { test: name === "else" ? null : parseExpression(rest, fail), body: [] };
+      const branch = { test: name === "else" ? null : parseExpression(rest, fail), body: [], position };
       open.node.branches.push(branch);
       body = branch.body;
     } else if (name === "for") {

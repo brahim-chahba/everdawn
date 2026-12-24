@@ -48,7 +48,7 @@ exports.render = (template, data, { partials = {}, filters = {} } = {}) => {
         case "output": return node.raw ? toText(value(node.value)) : escape(toText(value(node.value)));
         case "set": scope.names[node.target] = value(node.value); return "";
         case "if": {
-          const branch = node.branches.find(({ test }) => test === null || isTrue(value(test)));
+          const branch = node.branches.find(({ test, position }) => test === null || isTrue(evaluate(test, scope, position)));
           return branch ? show(branch.body, scope, active, loop) : "";
         }
         case "for": {
