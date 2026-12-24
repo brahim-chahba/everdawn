@@ -7,7 +7,7 @@ import { PROFILES } from "./policy.js";
 import { callProvider } from "./providers.js";
 import { openRole, READ_HINT, rolePrompt, runRole } from "./roles.js";
 import { loadRouting, phaseOf, routeForFailure, routeForPhase } from "./routing.js";
-import { normalizedProviderFailure } from "./provider-health.js";
+import { busyWaitMs, normalizedProviderFailure } from "./provider-health.js";
 import { verifyRun } from "./verify.js";
 import { checkpoint, currentProvider, switchProvider } from "./workspace.js";
 
@@ -129,6 +129,7 @@ function promptFor(task, state, skills = [], nonce = "", servers = [], memory = 
 const MAX_IDENTICAL_FAILURES = 3;
 const MAX_DENIALS = 2;
 const MAX_BAD_CALLS = 3;
+const MAX_BUSY_WAITS = 20;
 const RETRYABLE = new Set(["network", "invalid-response"]);
 
 function callTimeoutMs(env = process.env) {
@@ -184,6 +185,7 @@ export async function runAgent(run, tools, task, options = {}) {
   let repairs = 0;
   let denials = 0;
   let badCalls = 0; // in a row
+  let busyWaits = 0; // in a row
   const failures = new Map();
   // Feeds a refused or failed action back to the model, but stops one that keeps hitting the same wall.
   const recover = async (error, decision) => {
@@ -254,22 +256,31 @@ export async function runAgent(run, tools, task, options = {}) {
       if (usage.estimated) usage.outputTokens = estimateTokens(String(raw ?? ""));
       ({ decision, ignoredChars } = parseReply(String(raw ?? "")));
       badCalls = 0;
+      busyWaits = 0;
       budget.spent += usage.inputTokens + usage.outputTokens;
       await run.log.append("provider.call.completed", { provider, step, elapsedMs: Date.now() - startedAt, usage });
     } catch (error) {
       const failure = normalizedProviderFailure(error);
-      budget.spent += usage.inputTokens + usage.outputTokens; // a failed call may still have been billed
+      const busy = failure.category === "busy"; // refused before any work, so nothing was billed
+      if (!busy) budget.spent += usage.inputTokens + usage.outputTokens; // a failed call may still have been billed
       await run.log.append("provider.call.failed", {
         provider,
         step,
         elapsedMs: Date.now() - startedAt,
         category: failure.category,
         error: failure.message,
-        usage,
+        ...(busy ? {} : { usage }),
       });
       const fallback = routeForFailure(routing, failure.category, provider, unavailable);
       if (!fallback) {
         if (Date.now() >= budget.deadline) return stop("time-limit", step);
+        if (busy && options.recover !== false && busyWaits < MAX_BUSY_WAITS) {
+          busyWaits += 1;
+          const wait = (busyWaitMs(error) + Math.random() * 2_000) * (options.retryDelayMs === undefined ? 1 : options.retryDelayMs / 5_000);
+          await new Promise((resolve) => setTimeout(resolve, Math.max(0, Math.min(wait, budget.deadline - Date.now()))));
+          step -= 1; // waiting is not a step
+          continue;
+        }
         badCalls += 1;
         // The logged failure is part of the next prompt, so the model can correct a malformed reply.
         if (options.recover === false || !RETRYABLE.has(failure.category) || badCalls >= MAX_BAD_CALLS) throw error;

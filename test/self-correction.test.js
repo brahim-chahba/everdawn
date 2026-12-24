@@ -189,6 +189,22 @@ test("a hung provider call is aborted and retried; the time limit also cuts it o
   assert.equal(late.stopped, "time-limit");
 });
 
+test("a busy provider is waited for, without spending steps or tokens", async () => {
+  const { run } = await fixture();
+  let calls = 0;
+  const providerCall = async () => {
+    calls += 1;
+    if (calls <= 6) throw Object.assign(new Error("429 Rate limit reached on concurrent requests. Please try again in 5s."), { status: 429 });
+    return JSON.stringify(final("ok"));
+  };
+  const result = await runAgent(run, new ToolRunner(run), "task", { maxSteps: 1, retryDelayMs: 1, providerCall });
+  assert.deepEqual([result.summary, result.steps, calls], ["ok", 1, 7]);
+  assert.ok((await types(run, "provider.call.failed")).every((data) => data.category === "busy" && !data.usage));
+  const stuck = await fixture();
+  calls = -1e6;
+  await assert.rejects(runAgent(stuck.run, new ToolRunner(stuck.run), "task", { retryDelayMs: 1, providerCall }), /Rate limit/);
+});
+
 test("eval skips, rather than scores, an attempt ended by the connection", async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), "everdawn-eval-"));
   const report = await evaluate({ home, provider: "local", maxTokens: 1e6, tasks: [CORPUS[0].id], repeat: 5, retryDelayMs: 1, providerCall: async () => { throw new Error("Connection error."); } });
@@ -372,8 +388,10 @@ sandboxTest("a stopped evaluation resumes with only the missing attempts, on the
   const home = await mkdtemp(path.join(os.tmpdir(), "everdawn-eval-"));
   let calls = 0;
   const base = { home, provider: "local", tasks: [CORPUS[0].id], repeat: 2, maxTokens: 1e6 };
-  const first = await evaluate({ ...base, providerCall: async () => { calls += 1; if (calls > 1) throw Object.assign(new Error("usage limit"), { status: 429 }); return JSON.stringify(final()); } });
+  const saved = [];
+  const first = await evaluate({ ...base, save: (report) => saved.push(report), providerCall: async () => { calls += 1; if (calls > 1) throw Object.assign(new Error("usage limit"), { status: 429 }); return JSON.stringify(final()); } });
   assert.deepEqual([first.complete, first.answers.scored, first.aborted.round], [false, 1, 2]);
+  assert.deepEqual(saved.map((report) => report.results.length), [1, 1], "the report is saved after each attempt");
   let resumed = 0;
   const second = await evaluate({ ...base, resume: first, providerCall: async () => { resumed += 1; return JSON.stringify(final()); } });
   assert.deepEqual([second.complete, resumed, second.results.map((item) => item.round)], [true, 1, [1, 2]]);

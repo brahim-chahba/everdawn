@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { loadEnvFile } from "node:process";
 import { contextUsage, runAgent, tokensUsed } from "./agent.js";
@@ -136,14 +137,20 @@ async function main(argv) {
     const directory = path.join(homeDirectory(), "evals", new Date().toISOString().replace(/[:.]/g, "-"));
     const tasks = option(args, "--task")?.split(",").filter(Boolean);
     const set = option(args, "--set", "core");
+    const file = path.join(directory, "report.json");
+    const save = (value) => {
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
+    };
     let report;
     if (values[0] === "review") {
       const provider = option(args, "--provider");
       assertProvider(provider);
       report = await evaluateReviewer({ home: directory, provider, repeat: count(args, "--repeat"), maxTokens: count(args, "--max-tokens"), tasks, set: option(args, "--set", "hard"), role: option(args, "--role", "reviewer"), concurrency: count(args, "--concurrency") });
     } else if (args.includes("--live")) {
-      const file = option(args, "--resume");
-      const resume = file && JSON.parse(await readFile(file, "utf8"));
+      const previous = option(args, "--resume");
+      const resume = previous && JSON.parse(await readFile(previous, "utf8"));
+      process.stderr.write(`Saved after every attempt; continue with --resume ${file}\n`);
       const plan = resume ?? {
         provider: option(args, "--provider"), mode: option(args, "--mode", "recover"), repeat: count(args, "--repeat") ?? 1,
         verifyProvider: option(args, "--verify-provider"), tasks, set,
@@ -152,15 +159,14 @@ async function main(argv) {
       if (plan.verifyProvider) assertProvider(plan.verifyProvider);
       const maxTokens = count(args, "--max-tokens");
       if (!maxTokens) throw new Error("A live evaluation needs a total token cap: --max-tokens N");
-      report = await evaluate({ home: directory, maxTokens, resume, concurrency: count(args, "--concurrency"), provider: plan.provider, mode: plan.mode, repeat: plan.repeat, verifyProvider: plan.verifyProvider, tasks: plan.tasks, set: plan.set });
+      report = await evaluate({ home: directory, save, maxTokens, resume, concurrency: count(args, "--concurrency"), provider: plan.provider, mode: plan.mode, repeat: plan.repeat, verifyProvider: plan.verifyProvider, tasks: plan.tasks, set: plan.set });
       if (report.aborted) process.exitCode = 1;
     } else {
       report = await checkCorpus({ home: directory, tasks, set });
       if (!report.ok) process.exitCode = 1;
     }
-    await mkdir(directory, { recursive: true });
-    await writeFile(path.join(directory, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
-    output({ ...report, report: path.join(directory, "report.json") });
+    save(report);
+    output({ ...report, report: file });
     return;
   }
   const run = await loadRun(values[0]);

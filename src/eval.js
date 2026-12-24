@@ -134,7 +134,7 @@ export async function evaluateReviewer({ home, provider, repeat = 1, maxTokens, 
   };
 }
 
-export async function evaluate({ home, provider, mode = "recover", repeat = 1, maxTokens, maxSteps = 20, tasks, set, verifyProvider, resume, concurrency = 1, providerCall, retryDelayMs }) {
+export async function evaluate({ home, provider, mode = "recover", repeat = 1, maxTokens, maxSteps = 20, tasks, set, verifyProvider, resume, concurrency = 1, providerCall, retryDelayMs, save }) {
   if (!MODES[mode]) throw new Error(`Unknown eval mode: ${mode}`);
   if (!Number.isInteger(repeat) || repeat < 1) throw new Error("--repeat must be a positive whole number");
   if (!(maxTokens > 0)) throw new Error("A live evaluation needs a total token cap: --max-tokens N");
@@ -177,7 +177,7 @@ export async function evaluate({ home, provider, mode = "recover", repeat = 1, m
     // Nor is an attempt that a dead connection or a hung call ended.
     const dropped = [events, ...helpers.map((helper) => helper.events)].some((log) => {
       const last = log.findLast((event) => event.type.startsWith("provider.call."));
-      return last?.type === "provider.call.failed" && last.data.category === "network";
+      return last?.type === "provider.call.failed" && ["network", "busy"].includes(last.data.category);
     });
     if (dropped && (error || outcome.stopped === "verification-error")) {
       skipped.push({ id: task.id, round, run: run.id, error: error ?? outcome.error });
@@ -210,17 +210,21 @@ export async function evaluate({ home, provider, mode = "recover", repeat = 1, m
       ...(error ? { error } : {}),
     });
   };
-  // Attempts are independent runs, so several may go at once; they share the token cap.
-  await Promise.all(Array.from({ length: concurrency }, async () => {
-    while (!aborted && pending.length > 0) await attempt(pending.shift());
-  }));
   const order = (item) => item.round * selected.length + selected.findIndex((task) => task.id === item.id);
-  results.sort((x, y) => order(x) - order(y));
-  return {
+  const report = () => ({
     kind: "evaluation", provider, mode, ...(verifyProvider ? { verifyProvider } : {}), code,
     tasks: selected.map((task) => task.id), repeat, planned: repeat * selected.length,
     complete: results.length === repeat * selected.length,
     ...scorecard(results), denials: results.reduce((sum, item) => sum + item.denials, 0),
-    ...(aborted ? { aborted } : {}), ...(skipped.length ? { skipped } : {}), results,
-  };
+    ...(aborted ? { aborted } : {}), ...(skipped.length ? { skipped } : {}), results: [...results].sort((x, y) => order(x) - order(y)),
+  });
+  // Attempts are independent runs, so several may go at once; they share the token cap. The report is
+  // saved after each one, so an interrupted evaluation can be resumed.
+  await Promise.all(Array.from({ length: concurrency }, async () => {
+    while (!aborted && pending.length > 0) {
+      await attempt(pending.shift());
+      save?.(report());
+    }
+  }));
+  return report();
 }
