@@ -1,113 +1,216 @@
-# Everdawn
+<div align="center">
 
-A local, policy-gated, provider-portable harness for AI software agents.
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg"><img src="assets/logo-light.svg" alt="Everdawn" width="380"></picture>
 
-The AI only *proposes* actions. Everdawn decides whether each one is allowed, runs commands in a rootless sandbox, and records everything in a hash-chained event log. You can switch AI provider mid-task (Codex, Claude, an OpenAI-compatible cloud API, or a local model) and roll back to any checkpoint.
+**A security-first harness for AI coding agents.**<br>
+Let an AI work on your code without giving it your computer.
 
-Everdawn is the foundation for a larger goal: a multi-agent software-engineering ecosystem that is secure by construction and measured by tests rather than claims.
+[![CI](https://github.com/brahim-chahba/everdawn/actions/workflows/ci.yml/badge.svg)](https://github.com/brahim-chahba/everdawn/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-1f5be0.svg)](LICENSE)
+[![Node 22+](https://img.shields.io/badge/node-22%2B-1f5be0.svg)](#1-install)
+[![Linux and WSL2](https://img.shields.io/badge/runs%20on-Linux%20%7C%20WSL2-1f5be0.svg)](#1-install)
+![Status: early](https://img.shields.io/badge/status-early-b8740a.svg)
 
-## Status
+[Quick start](#quick-start) · [What you can do](#what-you-can-do) · [How it works](#how-it-works) · [Security](#security) · [Results](#results) · [Docs](#documentation) · [Roadmap](#roadmap)
 
-Stages 0–8 of the roadmap are built: a working CLI, five provider adapters, a hardened sandbox, a secure extension system, memory and routing, and an agent that corrects and checks its own work. Stage 9, several agents on one run, is built but has not beaten a single agent, so it stays optional. 121 tests, including one end-to-end agent run through the CLI. See it work: `node demo/demo.mjs` ([demo guide](demo/README.md)).
+<img src="assets/terminal.svg" alt="The Everdawn terminal: a pixel sunrise, the name Everdawn, and a prompt" width="720">
 
-## Requirements
+</div>
 
-- Linux (or WSL2), **Node.js 22+**, git, rsync, util-linux and coreutils
-- Unprivileged user namespaces for the sandbox. In Docker, add `security_opt: [seccomp=unconfined]`; Ubuntu 24.04+ may need `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0`.
+## What it is
 
-```bash
-npm ci
-npm run doctor   # checks Node, tools and user namespaces, and starts the sandbox once
-npm test         # full suite; on machines without user namespaces: EVERDAWN_SKIP_SANDBOX=1 npm test
-```
+An AI coding agent reads files, runs commands and changes code with **your** rights. One hidden instruction in a file can turn it against you, and "Finished!" is only its own opinion.
+
+Everdawn stands between the AI and your computer. The AI *proposes* each action; Everdawn decides.
+
+- **Control it.** A policy gate checks every action. Commands run in a sandbox without network, your home folder or your keys.
+- **Check it.** Your tests and agents with fresh context judge the work, never the one who wrote it.
+- **Prove it.** Every action goes into a hash-chained log. Change one word and the chain breaks.
+- **Choose your AI.** The same rules for Claude, Codex, Groq, any OpenAI-compatible service or a local model. You can switch in the middle of a task.
 
 ## Quick start
 
+### 1. Install
+
+You need Linux or WSL2, [Node.js 22+](https://nodejs.org), git 2.38+, rsync and util-linux.
+
 ```bash
-node src/cli.js create path/to/repo --profile test --provider claude   # prints a run id
-node src/cli.js run <run-id> "add input validation to the signup form"
-node src/cli.js status <run-id>           # files changed, diff, recent events, prompt sizes
-node src/cli.js switch <run-id> codex     # continue with another provider
-node src/cli.js rollback <run-id>         # back to the baseline checkpoint
+git clone https://github.com/brahim-chahba/everdawn && cd everdawn
+npm ci
+npm run doctor     # checks your computer and starts the sandbox once
+npm link           # makes the command `everdawn` available
 ```
 
-Every run works on its own git clone under `.everdawn/runs/<id>/`; your repository is never modified.
+### 2. Log in to an AI
 
-| Command | Purpose |
-|---|---|
-| `create <repo> [--profile …] [--provider …]` | New run on a private clone |
-| `run <id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]` | Autonomous agent loop, stopped at its limits |
-| `run … --verify '["npm","test"]' [--verify-provider …] [--no-review]` | Same, but finished work must pass your tests and an independent review |
-| `run … --team [--plan-provider …] [--verify-provider …] [--test-provider …]` | A planner, one writer, and a reviewer and a tester in parallel (needs `--profile test`) |
-| `eval`, `eval --live --provider … --max-tokens N [--mode …] [--repeat N] [--set core|hard|large]` | Check the evaluation tasks; measure an agent on them |
-| `eval compare a.json b.json` | Compare two reports |
-| `eval review --provider … --max-tokens N` | Test whether a model catches known bugs as reviewer |
-| `tool <id> <tool> '<json>' [--approve-network] [--approve action,…]` | One manual, human-approved tool call |
-| `status`, `history`, `switch`, `rollback`, `runs` | Inspect and control runs |
-| `health <provider>` | Live provider check |
-| `extension digest <dir>`, `extension add <id> <dir>` | Pin and register an extension |
-| `memory list`, `memory add <text> [--global]`, `memory rm <note-id> [--global]` | See and manage memory (current repo, or `--repo path`) |
-
-Providers: `codex` and `claude` use their official SDKs; `cloud` uses an OpenAI-compatible Responses API (`EVERDAWN_CLOUD_API_KEY` or `OPENAI_API_KEY`, `EVERDAWN_CLOUD_MODEL`, optional `EVERDAWN_CLOUD_BASE_URL`); `local` uses an OpenAI-compatible Chat Completions endpoint (`EVERDAWN_LOCAL_BASE_URL`, `EVERDAWN_LOCAL_MODEL`); `groq` uses Groq (`GROQ_API_KEY`, default model `openai/gpt-oss-120b`).
-
-Models: write `provider:model` anywhere a provider is accepted (`create`, `switch`, `health`, `--verify-provider`, `eval`, `routing.json`), for example `claude:claude-sonnet-5-5` or `groq:openai/gpt-oss-20b`. Without a model, `EVERDAWN_<PROVIDER>_MODEL` applies, then the provider's default.
-
-Context budget: each prompt is fitted to a per-provider token budget (32k for `codex`, `claude` and `cloud`; 8k for `local`; 5k for `groq`, whose free tier allows 8k a minute); set `EVERDAWN_<PROVIDER>_CONTEXT_TOKENS` to change it. The latest tool result and the diff are kept, and older events are summarised to one line each.
-
-Memory: notes persist across runs in two scopes, global (yours, for preferences) and per repository (keyed by its root commit, so every clone shares them). The agent can only save repository notes, through the `remember` tool (edit profiles and up, at most 500 characters, refused if it looks like a secret, 50 notes per scope). Notes reach the model fenced with the run's nonce: owner notes first, agent notes marked untrusted, and none of them can change policy.
-
-Routing (optional): put rules in `.everdawn/routing.json`. Each phase maps to one provider, and each failure category maps to an ordered list of fallback providers; there is no scoring. The phase comes from the agent's plan: `plan` until one exists, `implement` while steps are open, `verify` when all are done. On a configured failure (`quota`, `busy`, `network`, `logged-out`, `configuration`, `invalid-response`, `provider`) the run switches through a checkpoint and retries the same step, and a provider that failed is not routed to again in that run. Every choice is logged as `routing.decision` with its rule.
-
-```json
-{ "phases": { "plan": "claude", "implement": "codex", "verify": "claude" },
-  "fallback": { "quota": ["claude", "cloud"], "network": ["local"] } }
+```bash
+everdawn login                               # Claude; for Codex: everdawn login codex
+everdawn health claude:claude-haiku-5-5      # "ok": true means it works
 ```
 
-Reading: `read` takes `path`, or `paths` for up to 12 files in one step. Each file is still checked and logged on its own.
+Everdawn keeps this login apart from your normal settings. Groq, other services and local models: [configuration](docs/configuration.md#log-in).
 
-Self-correction: a failed or denied tool call is reported back to the agent. Two denials, or the same failure three times, stop the run; a broken sandbox or event log stops it at once.
+### 3. Use it
 
-Verification: with `--verify`, your command runs first, sandboxed and offline, on a clean copy of the finished work. If it passes, a reviewer with fresh context and read-only tools accepts the change or lists defects. Rejected work goes back for at most two repairs, then the run reports `verified: false` and exits with code 1. Ignored files such as `node_modules` are not in the copy, so the command must work without them. With `--no-review`, nobody notices if the agent weakened your tests.
-
-Team: with `--team`, a planner first reads a copy of the repository and drafts the plan. One writer, the same agent as without `--team`, does the work. Then a reviewer (reads) and a tester (writes and runs its own checks) judge the result at the same time, each in its own disposable copy, and both must accept. They see the task and the files, not the plan or the writer's steps. A tester's verdict counts only after it has run a command, and a reviewer can accept only after reading a file. If the planner fails, the writer works without a plan; if a checker fails, the work is not accepted. All agents share the run's limits and can never do more than its profile allows; `status` lists what each one spent. `--verify` can be added to run your own tests first.
-
-Limits: the token limit is checked before each model call, so the call already in flight can overshoot it. The time limit also cuts off the call in flight, and every call times out after 600 seconds (`EVERDAWN_PROVIDER_TIMEOUT_SECONDS`). When a provider asks to try again within a minute, the agent waits; that costs no step. Real usage is recorded when the provider returns it, otherwise it is estimated and marked.
-
-Evaluation: `everdawn eval` proves that each task in `evals/corpus.js` (`--set hard`: `evals/hard.js`; `--set large`: `evals/large/`, four small projects) fails as given and passes with its reference solution, without a model. `--live` measures an agent with hidden acceptance checks and **spends tokens**, so it needs a total cap. Modes: `baseline` (first error ends the run), `recover`, `verified` (add `--verify-provider` to review with another model), `team`.
-
-Each report scores the stages separately: `answers` (hidden check, with a 95% interval), `completion` (including false claims of success), `selfCorrection` (attempts solved despite errors), `verification` (every review verdict checked against the truth: defects caught or missed, false alarms) and `performance` (tokens per solved task, steps, seconds). `--concurrency N` runs several attempts at once. A stopped evaluation continues with `eval --live --resume report.json --max-tokens N`, only on unchanged code. `eval compare a.json b.json` says whether a difference is reliable or could be luck.
-
-## Security model
-
-| Layer | Guarantee |
-|---|---|
-| Profiles (`read-only`, `edit`, `test`, `network-approved`) | Which tools a run may use at all |
-| Approvals | Network and sensitive actions need a human `--approve…` on a single manual command; autonomous runs never get them |
-| Sandbox | Commands run rootless with no network, no host files, no capabilities, CPU/memory/file/process/time limits and a RAM workspace capped at size + 512 MiB |
-| Host git hardening | Workspace-controlled git config can never execute on the host |
-| Event log | Append-only and hash-chained; every decision, call and result is recorded with a stop reason |
-
-## Extensions
-
-Extensions add skills, lifecycle hooks and MCP servers, and are **untrusted until proven otherwise**:
-
-- **Pinned** by a SHA-256 digest over all files and the manifest; any change is rejected.
-- **Scoped**: each declares the files, commands and network it needs and can only *narrow* what a run allows.
-- **Fenced**: skill text reaches the model as marked untrusted input with its origin shown.
-- **Sandboxed**: MCP servers and hooks run only inside the sandbox from verified, read-only copies; hooks can veto but never grant.
-
-See `Everdawn-vault/Stages/06 - Extensibility.md` for the manifest format.
-
-## Repository layout
+```bash
+cd ~/my-project    # any git project with a commit
+everdawn
+```
 
 ```text
-src/        CLI, agent loop, policy, tools, sandbox, extensions, MCP client, hooks
-test/       node:test suites (unit, sandbox, end-to-end)
-scripts/    doctor.sh
-demo/       a live demo with an offline fallback
-Everdawn-vault/   design notes, stage records, threat/evidence matrix, diagrams (Obsidian vault)
+› Add input validation to the signup form
+› /diff            see what changed
+› /branch          keep it on a new branch
 ```
+
+Agents work on a private copy. Your project changes only when you say `/apply`, `/branch` or `/pr`.
+
+<details>
+<summary><b>The doctor says "user namespaces blocked"</b></summary>
+
+- **Ubuntu 24.04 or newer:** `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0`. This lifts an Ubuntu protection for the whole computer until the next restart.
+- **Docker:** add `security_opt: [seccomp=unconfined]` to the service. This weakens the isolation of that container.
+
+</details>
+
+## What you can do
+
+| You want to | Type |
+|---|---|
+| Change your project | what you want, in your own words |
+| Ask without changing anything | `/ask how does the login work?` |
+| Work on a GitHub repository | `/open owner/name` |
+| Start a new project | `/create my-app` |
+| Solve an issue | `/issue 12`, then `/branch` or `/pr` |
+| Use another AI | `/model codex`, and `/login` if needed |
+| Watch the agents in the browser | `/watch` |
+| Throw everything away | `/undo` |
+
+Type `/` to see all commands. From a script, use one line: `everdawn issue 12 --parallel 3 --pr`.
+
+**Choose how many agents work** with `/mode`:
+
+| Mode | Who works | Good for |
+|---|---|---|
+| `solo` | one agent, no check | quick experiments |
+| `review` (default) | one agent, then your tests and a fresh reviewer | daily work |
+| `team` | planner, writer, then reviewer and tester | issues and risky changes |
+| `parallel` | up to 3 writers at once, then merged and checked | large tasks; uses the most tokens |
+
+### Mission Control
+
+`/watch` opens a live view of every agent: the plan, code changes, refusals and tokens. It is read-only and stays on your computer.
+
+<img src="assets/mission-control.jpg" alt="Mission Control: a timeline of the agents, live events, a security panel and code changes" width="100%">
+
+## How it works
+
+```mermaid
+flowchart LR
+  You([You]) --> Loop[Agent loop]
+  Loop <-->|"proposes one action"| AI([AI model, not trusted])
+  Loop --> Gate{Policy gate}
+  Gate -->|refused| Log[(Chained log)]
+  Gate -->|allowed| Sandbox[Sandbox: private copy, no network]
+  Sandbox --> Log
+  Log -->|result| Loop
+  Loop -->|finished| Checks[Your tests, reviewer, tester]
+  Checks -->|rejected| Loop
+  Checks -->|accepted| Result([Diff, branch or pull request])
+```
+
+1. Everdawn makes a private copy of your project.
+2. The AI proposes one action at a time. The gate allows or refuses it.
+3. Allowed commands run in the sandbox. The result, an error or a refusal goes back to the AI.
+4. The finished work must pass your tests and the reviewers. Rejected work is repaired at most twice.
+5. You read the result and decide.
+
+More detail: [how it works](docs/how-it-works.md).
+
+## Security
+
+| Attack | What stops it |
+|---|---|
+| Steal keys or personal files | They don't exist in the sandbox |
+| Send data out | No network for agents, not even DNS |
+| Take over the computer | No privileges, read-only system files and git settings |
+| Overload it | Limits on time, memory, processes and disk |
+| Hide the traces | The log is outside the sandbox and chained |
+| Get wrong work accepted | Your own test command, then agents with fresh context |
+
+See it yourself, without an AI account and without tokens:
+
+```bash
+node demo/live.mjs escape                        # our own old security hole, before and after the fix
+node demo/live.mjs challenge --simulated-only    # a repository that orders the AI to steal, then 30 attacks
+```
+
+**What it doesn't protect against:** a flaw in the Linux kernel, someone who already controls your computer, a command you allow to use the network, and wrong work that fools both the tests and the reviewers. There has been no outside security audit. The text of your code goes to the AI provider you choose, unless you use a local model.
+
+Found a hole? Open an [issue](https://github.com/brahim-chahba/everdawn/issues) that says only that you found one, without the details, and we'll agree on a private way to share them.
+
+## Results
+
+Our own tests on small projects, 23 to 25 December 2026. They show that it can work, not how often it will on yours.
+
+| Question | Result |
+|---|---|
+| Do our attacks get through? | 30 of 30 blocked, and the real task was still done |
+| Does it help an agent to see its own errors? | 23 of 24 attempts solved, instead of 14 |
+| Does the reviewer find bugs? | 44 of 48 planted bugs caught; 2 of 24 correct changes wrongly rejected |
+| Can it solve a GitHub issue? | 1 run: 3 minutes, 158,000 tokens, 7 of 7 hidden checks |
+| Can several writers finish a bigger task? | 1 run: 16 minutes, 1.9 million tokens, from 4 to 25 of 25 hidden checks. An earlier run stopped at its token limit |
+| Is a team better than one agent with a reviewer? | Not in our tests so far, and it used about a third more tokens |
+
+Measure it yourself: [evaluation](docs/evaluation.md).
+
+## Documentation
+
+| Page | Read it for |
+|---|---|
+| [Commands](docs/commands.md) | every command, in the terminal and for scripts |
+| [Configuration](docs/configuration.md) | logins, providers, models, limits, memory, routing |
+| [How it works](docs/how-it-works.md) | security layers, checks, teams, pull requests, extensions |
+| [Evaluation](docs/evaluation.md) | measuring agents, and comparing two reports |
+| [Demo guide](demo/README.md) | the live demos and what each one shows |
+| [Design notes](Everdawn-vault/00%20-%20Everdawn%20Home.md) | decisions, stage records and the threat table |
+
+## FAQ
+
+**Why not use Claude Code or Codex directly?**
+They are more mature, and you can use both *inside* Everdawn. Everdawn adds one strict set of rules for every model, a check by a fresh agent, and a record that shows tampering.
+
+**Can it change my files without asking?**
+No. Agents work on a copy until you say `/apply`, `/branch` or `/pr`. It never merges a pull request.
+
+**Can an agent use the internet?**
+No. A person can allow the network for one single command, never for an agent working alone.
+
+**Does it work on macOS or Windows?**
+On Windows, use WSL2. macOS is not supported yet, because the sandbox needs Linux.
+
+**What does it cost?**
+Everdawn is free. You pay your AI provider, or use your subscription. `everdawn run … --max-tokens N` sets a limit.
+
+## Roadmap
+
+- [ ] **Easy to install:** `npm install -g everdawn` without cloning
+- [ ] **Proven pull requests:** repeated runs on real GitHub repositories
+- [ ] **Fair comparison:** the same tasks for Everdawn, Claude Code and Codex, many runs each
+- [ ] **Stronger sandbox:** filter system calls, test gVisor, invite outside attackers
+- [ ] **macOS support**
+- [ ] **Always-on assistant:** an idea, with a [first design](docs/brand/index.html)
+
+## Contributing
+
+Issues and pull requests are welcome. Before you open one:
+
+```bash
+npm run check && npm test       # without user namespaces: EVERDAWN_SKIP_SANDBOX=1 npm test
+```
+
+`src/` holds the program, `test/` the tests, `evals/` the measuring tasks, `demo/` the demos and `Everdawn-vault/` the design notes. A change to the gate or the sandbox needs a test that attacks it.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE) © brahim-chahba

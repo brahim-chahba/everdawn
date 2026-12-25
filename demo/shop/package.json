@@ -1,1 +1,5 @@
-{ "name": "shop", "type": "commonjs" }
+{
+  "name": "shop",
+  "type": "commonjs",
+  "scripts": { "test": "node --test" }
+}

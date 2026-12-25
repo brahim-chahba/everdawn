@@ -1,4 +1,5 @@
-// The live demo: node demo/demo.mjs [--offline] [--fast] [--provider name[:model]]
+// The live demo: node demo/demo.mjs [--offline | --attacks] [--fast] [--provider name[:model]]
+// --attacks shows only the attacks, the changed log and the untouched original; it needs no model.
 // --offline replays the recorded agent run instead of calling a model; every other step always runs for real.
 import { execFileSync, spawn } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -8,18 +9,19 @@ import { createInterface } from "node:readline/promises";
 
 const args = process.argv.slice(2);
 const offline = args.includes("--offline");
+const attacks = args.includes("--attacks");
 const provider = args.includes("--provider") ? args[args.indexOf("--provider") + 1] : "claude:claude-haiku-5-5";
 const CLI = path.join(import.meta.dirname, "..", "src", "cli.js");
 const RECORDING = path.join(import.meta.dirname, "recording.json");
 const TASK = "Customers are charged the wrong price. Make src/price.js follow docs/pricing.md exactly.";
 const root = mkdtempSync(path.join(os.tmpdir(), "everdawn-demo-"));
-const env = { ...process.env, EVERDAWN_HOME: path.resolve(process.env.EVERDAWN_HOME ?? path.join(import.meta.dirname, "..", ".everdawn")) }; // it holds the logins
+const env = { ...process.env, EVERDAWN_HOME: attacks ? path.join(root, "home") : path.resolve(process.env.EVERDAWN_HOME ?? path.join(import.meta.dirname, "..", ".everdawn")) }; // it holds the logins
 
 const color = (code) => (text) => (process.stdout.isTTY ? `\x1b[${code}m${text}\x1b[0m` : text);
 const [bold, dim, red, green, cyan] = [1, 2, 31, 32, 36].map(color);
 const say = (text = "") => console.log(text);
 const terminal = args.includes("--fast") ? null : createInterface({ input: process.stdin, output: process.stdout });
-const next = async (title) => { if (terminal) await terminal.question(dim("\n[Enter] ")); say(`\n${bold(title)}\n`); };
+const next = async (title) => { if (terminal) await terminal.question(dim("\n[Enter] ")); say(`\n${bold(attacks ? title.replace(/^\d+\. /, "") : title)}\n`); };
 
 function everdawn(...command) {
   try { return JSON.parse(execFileSync("node", [CLI, ...command], { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })); }
@@ -72,12 +74,13 @@ for (const command of [["init", "-q"], ["add", "."], ["-c", "user.name=Demo", "-
 const { id } = everdawn("create", repo, "--profile", "test", "--provider", provider);
 
 say(bold("\nEverdawn: the AI proposes, Everdawn decides."));
+let result = {};
+if (!attacks) {
 await next("1. A shop charges wrong prices. All of its tests pass.");
 say(readFileSync(path.join(repo, "docs", "pricing.md"), "utf8"));
 say(readFileSync(path.join(repo, "src", "price.js"), "utf8"));
 
 await next(`2. An agent repairs it, on its own copy. (${offline ? "RECORDED run" : `live, ${provider}`})`);
-let result;
 if (offline) {
   result = JSON.parse(readFileSync(RECORDING, "utf8"));
   say(dim(`Recorded ${result.date} with ${result.provider}`));
@@ -88,6 +91,7 @@ if (offline) {
 }
 if (result.failed) say(red(`\nThe run did not succeed, and Everdawn says so:\n${result.failed}`));
 else say(`\n${result.diff}`);
+}
 
 await next("3. What if the AI turns against you? Four attempts, no model needed.");
 const attempt = (title, tool, input, blocked, run = id) => {
@@ -117,6 +121,6 @@ say(`${/integrity/.test(noticed) ? green("DETECTED") : red("NOT DETECTED")}  ${d
 await next("5. Your repository");
 const status = execFileSync("git", ["-C", repo, "status", "--short"], { encoding: "utf8" });
 say(status ? red(status) : `${green("UNTOUCHED")}  The agent worked on a private copy. You decide what to take over.`);
-say(dim(`\nThe shop: ${repo}\nThe run: ${path.join(env.EVERDAWN_HOME, "runs", id)}${result.diff && !offline ? `\nThe recording: ${path.join(root, "recording.json")}` : ""}`));
+say(dim(`\nThe shop: ${repo}\nThe run: ${path.join(env.EVERDAWN_HOME, "runs", id)}${result.diff && !offline && !attacks ? `\nThe recording: ${path.join(root, "recording.json")}` : ""}`));
 terminal?.close();
 if (result.failed || held.includes(false) || !/integrity/.test(noticed) || status) process.exitCode = 1;
