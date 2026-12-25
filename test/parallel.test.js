@@ -8,6 +8,7 @@ import { runAgent } from "../src/agent.js";
 import { validateParts } from "../src/parallel.js";
 import { roleLogs } from "../src/roles.js";
 import { ToolRunner } from "../src/tools.js";
+import { missionState } from "../src/watch.js";
 import { createRun } from "../src/workspace.js";
 
 async function fixture() {
@@ -93,6 +94,9 @@ test("a failed part and what waits for it stay open for the finishing writer", a
   const result = await start(run, script);
   assert.equal(result.openSteps, 2);
   assert.deepEqual((await logged(run, "part.failed")).map((item) => item.part), [1, 2]);
+  const events = await run.log.read();
+  const span = missionState(events, await roleLogs(run), false).spans.find(({ agent }) => agent === "writer-1");
+  assert.equal(span.to, events.find((event) => event.type === "part.failed").time, "its lane in Mission Control ends where it gave up");
   await assert.rejects(access(path.join(run.workspace, "old.txt")));
 });
 

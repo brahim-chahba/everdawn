@@ -99,7 +99,9 @@ const model = (events) => events.findLast((event) => event.data.provider)?.data.
 
 // When each agent was at work, for the timeline. The writer's own log is open from its first call until it hands over.
 function busyTimes(own, mine, end) {
-  const spans = mine.map((helper) => ({ agent: helper.agent, from: helper.events[0].time, to: helper.events.findLast(terminal)?.time ?? end }));
+  // A writer that failed has no closing event of its own; the run notes when it gave up on that part.
+  const failed = (helper) => own.find((event) => event.type === "part.failed" && helper.agent === `writer-${event.data.part}` && event.time >= helper.events[0].time);
+  const spans = mine.map((helper) => ({ agent: helper.agent, from: helper.events[0].time, to: (helper.events.findLast(terminal) ?? failed(helper))?.time ?? end }));
   let from;
   for (const event of own) {
     if (event.type === "provider.call.started") from ??= event.time;
