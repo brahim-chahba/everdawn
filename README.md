@@ -2,7 +2,7 @@
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg"><img src="assets/logo-light.svg" alt="Everdawn" width="380"></picture>
 
-**A security-first harness for AI coding agents.**
+**A security-first harness for AI coding agents.**<br>
 Let an AI work on your code without giving it your computer.
 
 [![CI](https://github.com/brahim-chahba/everdawn/actions/workflows/ci.yml/badge.svg)](https://github.com/brahim-chahba/everdawn/actions/workflows/ci.yml)
