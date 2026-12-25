@@ -283,6 +283,8 @@ export async function startShell(directory = ".") {
       if (["exit", "quit", "/exit", "/quit"].includes(line)) break;
       try {
         if (line === "/") actions.help();
+        // Typed for the terminal; as a request it would cost tokens and do something else.
+        else if (/^(node\s+\S*cli\.js|everdawn)\s+(-|issue|run|create|deliver|watch|status|history|switch|rollback|runs|health|tool|eval|memory|extension)/.test(line)) throw new Error("That is a command for the terminal, not for this prompt. Leave with /exit and run it there, or use the commands here: type / for the list (/issue 1, then /pr)");
         else if (line.startsWith("/")) {
           const [, name, rest] = /^\/(\S+)\s*([^]*)$/.exec(line);
           if (!Object.hasOwn(actions, name)) throw new Error(`Unknown command /${name}. Type / for the list`);

@@ -128,3 +128,11 @@ test("without a terminal, everdawn alone still prints its commands", () => {
   const wrong = spawnSync(process.execPath, [cli, "run", "x", "task", "--parallel", "9"], { encoding: "utf8" });
   assert.equal(wrong.status, 1);
 });
+
+test("a terminal command typed at the prompt is explained, not given to the agents", async () => {
+  const { source, home } = await fixture();
+  const shell = `import(${JSON.stringify(new URL("../src/shell.js", import.meta.url).href)}).then(({ startShell }) => startShell(${JSON.stringify(source)}))`;
+  const { stdout } = spawnSync(process.execPath, ["-e", shell], { encoding: "utf8", input: "node src/cli.js issue 1 --pr\n/exit\n", env: { ...process.env, EVERDAWN_HOME: home }, timeout: 20_000 });
+  assert.match(stdout, /command for the terminal/);
+  assert.doesNotMatch(stdout, /This session is kept/); // no run was started
+});
