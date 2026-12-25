@@ -7,7 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { runAgent } from "../src/agent.js";
 import { deliver } from "../src/deliver.js";
-import { detectTests, issueTask, loadIssue } from "../src/issue.js";
+import { createProject, detectTests, issueTask, loadIssue, openProject } from "../src/issue.js";
 import { clean, wrap } from "../src/screen.js";
 import { MODES, suggest } from "../src/shell.js";
 import { ToolRunner } from "../src/tools.js";
@@ -144,4 +144,35 @@ test("the prompt suggests commands and their values", () => {
   assert.deepEqual(lines("/mode p"), ["/mode parallel"]);
   assert.equal(suggest("/issue ")[0].label, "/issue <address, number or file>");
   for (const none of ["", "fix /mode", "/nothing", "/issue 12", "/constructor "]) assert.deepEqual(lines(none), []);
+});
+
+test("a project is opened from GitHub or a folder, or created, without an issue", async (t) => {
+  const { root, source, home } = await fixture();
+  const bin = path.join(root, "bin");
+  await mkdir(bin);
+  // Stands in for `gh repo clone SLUG DIRECTORY`.
+  await writeFile(path.join(bin, "gh"), `#!/bin/sh\n[ "$1 $2 $3" = "repo clone you/app" ] && exec git clone --quiet ${JSON.stringify(source)} "$4"\necho "not found" >&2; exit 1\n`);
+  await chmod(path.join(bin, "gh"), 0o755);
+  const before = { ...process.env };
+  Object.assign(process.env, { PATH: `${bin}:${before.PATH}`, GIT_AUTHOR_NAME: "Owner", GIT_AUTHOR_EMAIL: "owner@example.com", GIT_COMMITTER_NAME: "Owner", GIT_COMMITTER_EMAIL: "owner@example.com" });
+  t.after(() => { process.env = before; });
+
+  const { project } = await openProject("you/app", { home });
+  assert.equal(project, path.join(home, "repos", "you--app"));
+  await writeFile(path.join(source, "hello.txt"), "newer\n");
+  git(source, "commit", "--quiet", "-am", "y");
+  for (const address of ["https://github.com/you/app", "https://github.com/you/app.git", "git@github.com:you/app.git"]) assert.deepEqual(await openProject(address, { home }), { project, stale: undefined });
+  assert.equal(await readFile(path.join(project, "hello.txt"), "utf8"), "newer\n");
+  git(source, "commit", "--quiet", "--amend", "-m", "rewritten");
+  assert.ok((await openProject("you/app", { home })).stale); // still usable, and it says so
+
+  assert.equal((await openProject(source, { home })).project, source);
+  await assert.rejects(openProject("you/other", { home }), /not found/);
+  await assert.rejects(openProject("https://github.com/you/..", { home }), /Name a folder/);
+  await assert.rejects(openProject("-R/x", { home }), /Name a folder/);
+
+  const made = await createProject(path.join(root, "new", "shop"));
+  assert.equal((await openProject(made, { home })).project, made);
+  assert.equal(git(made, "status", "--short"), "");
+  await assert.rejects(createProject(made), /already exists/);
 });

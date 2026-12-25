@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { access, mkdir, readFile } from "node:fs/promises";
+import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { gh } from "./deliver.js";
 import { git } from "./workspace.js";
@@ -12,6 +13,45 @@ export async function detectTests(directory) {
     const { scripts } = JSON.parse(await readFile(path.join(directory, "package.json"), "utf8"));
     return scripts?.test && !/no test specified/.test(scripts.test) ? ["npm", "test"] : undefined;
   } catch { return undefined; }
+}
+
+// Everdawn's own copy of a repository on GitHub: downloaded once, brought up to date later.
+async function download(slug, home) {
+  const directory = path.join(home, "repos", slug.replace("/", "--"));
+  if (await exists(directory)) {
+    try { await git(directory, ["pull", "--quiet", "--ff-only"]); } catch (error) { return { directory, stale: error.message.split("\n")[0] }; }
+  } else {
+    await mkdir(path.dirname(directory), { recursive: true });
+    await gh(["repo", "clone", slug, directory]);
+  }
+  return { directory };
+}
+
+// `ref` is a folder, OWNER/NAME or the repository's address on GitHub.
+export async function openProject(ref, { home }) {
+  const local = path.resolve(ref.replace(/^~(?=\/|$)/, os.homedir()));
+  const slug = /^(?:https:\/\/github\.com\/|git@github\.com:)?(\w[\w-]*\/(?!\.{1,2}(?:\.git)?\/?$)[\w.-]+?)(?:\.git)?\/?$/.exec(ref)?.[1];
+  const found = await exists(local);
+  if (!found && !slug) throw new Error("Name a folder, or a repository on GitHub: owner/name or its address");
+  const { directory, stale } = found ? { directory: local } : await download(slug, home);
+  let project;
+  try { project = await git(directory, ["rev-parse", "--show-toplevel"]); } catch { throw new Error(`${directory} is not a git project`); }
+  try { await git(project, ["rev-parse", "--verify", "HEAD"]); } catch { throw new Error(`${project} has no commit yet; Everdawn needs at least one`); }
+  return { project, stale };
+}
+
+// A new project with one commit, because the agents work from a commit.
+export async function createProject(ref) {
+  const directory = path.resolve(ref.replace(/^~(?=\/|$)/, os.homedir()));
+  await mkdir(path.dirname(directory), { recursive: true });
+  try { await mkdir(directory); } catch (error) { throw error.code === "EEXIST" ? new Error(`${directory} already exists; use /open for it`) : error; }
+  try {
+    await writeFile(path.join(directory, "README.md"), `# ${path.basename(directory)}\n`);
+    await git(directory, ["init", "--quiet", "-b", "main"]);
+    await git(directory, ["add", "README.md"]);
+    await git(directory, ["commit", "--quiet", "-m", "Start the project"]);
+  } catch (error) { await rm(directory, { recursive: true, force: true }); throw error; }
+  return directory;
 }
 
 // `ref` is an issue's address on GitHub, its number in this repository, or a Markdown file.
@@ -29,12 +69,9 @@ export async function loadIssue(ref, { repo, home }) {
     const slug = `${address[1]}/${address[2]}`;
     const origin = await git(directory, ["remote", "get-url", "origin"], false).catch(() => "");
     if (!origin.replace(/\.git$/, "").toLowerCase().endsWith(`github.com/${slug}`.toLowerCase())) {
-      directory = path.join(home, "repos", slug.replace("/", "--"));
-      if (await exists(directory)) await git(directory, ["pull", "--quiet", "--ff-only"]);
-      else {
-        await mkdir(path.dirname(directory), { recursive: true });
-        await gh(["repo", "clone", slug, directory]);
-      }
+      const copy = await download(slug, home);
+      if (copy.stale) throw new Error(copy.stale);
+      directory = copy.directory;
     }
   }
   const data = JSON.parse(await gh(["issue", "view", address?.[0] ?? ref.replace("#", ""), "--json", "number,title,body,url"], { cwd: directory }));

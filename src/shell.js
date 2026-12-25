@@ -4,7 +4,7 @@ import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { runAgent } from "./agent.js";
 import { deliver } from "./deliver.js";
-import { detectTests, issueTask, loadIssue } from "./issue.js";
+import { createProject, detectTests, issueTask, loadIssue, openProject } from "./issue.js";
 import { withLock } from "./lock.js";
 import { assertProvider } from "./providers.js";
 import { roleLogs } from "./roles.js";
@@ -121,6 +121,8 @@ export async function report(run, result) {
 const PROMPT = c.sky("› ");
 const COMMANDS = {
   help: ["", "this list"],
+  open: ["<owner/name, address or folder>", "work on another project; downloads it from GitHub if needed"],
+  create: ["<folder>", "start a new, empty project on this computer"],
   ask: ["<question>", "ask about the project; nothing is changed"],
   mode: ["[solo|review|team|parallel]", "how many agents work, and who checks"],
   model: ["[provider:model]", "which AI does the work"],
@@ -180,7 +182,7 @@ function showSuggestions(readline) {
   readline.once("close", () => stop("\n\r\x1b[J\x1b[1A"));
 }
 
-export async function startShell(directory = ".") {
+export async function startShell(directory) {
   const home = homeDirectory();
   await mkdir(home, { recursive: true });
   const settingsFile = path.join(home, "shell.json");
@@ -193,21 +195,31 @@ export async function startShell(directory = ".") {
   say(`\n  ${c.white("The AI proposes. Everdawn decides.")}\n`);
 
   let project;
-  try { project = await git(directory, ["rev-parse", "--show-toplevel"]); await git(project, ["rev-parse", "HEAD"]); } catch {
-    throw new Error("Start Everdawn inside a git project that has at least one commit");
-  }
   let run;
-  let command = await detectTests(project);
+  let command;
   let mission;
   if (!stored) await remember();
   const shown = () => `${c.dim("  project")} ${path.basename(project)}   ${c.dim("model")} ${settings.provider}   ${c.dim("mode")} ${settings.mode}   ${c.dim("tests")} ${command ? command.join(" ") : "none"}`;
-  say(shown());
-  const dirty = await git(project, ["status", "--short"]);
-  if (dirty) say(c.warn("  You have uncommitted changes. The agents work from your last commit and will not see them."));
-  say(c.dim("  Describe a change in your own words, or type / for commands. The agents work on a private copy.\n"));
+  const use = async (next, stale) => {
+    if (run) say(c.dim(`  The earlier session is kept: ${run.id}`));
+    run = undefined;
+    project = next;
+    command = await detectTests(project);
+    say(shown());
+    say(c.dim(`  folder   ${project}`));
+    if (stale) say(c.warn(`  Could not bring it up to date, so this is the last downloaded version: ${clean(stale)}`));
+    if (await git(project, ["status", "--short"])) say(c.warn("  You have uncommitted changes. The agents work from your last commit and will not see them."));
+    say(c.dim("  Describe a change in your own words, or type / for commands. The agents work on a private copy."));
+  };
+  // A project named on the command line must open; without one, Everdawn also starts outside a project.
+  const first = await openProject(directory ?? ".", { home }).catch((error) => { if (directory) throw error; });
+  if (first) await use(first.project, first.stale);
+  else say(`  There is no git project with a commit here.\n  ${c.sky("/open owner/name")} downloads one from GitHub, ${c.sky("/open <folder>")} uses one you have, ${c.sky("/create <folder>")} starts a new one.`);
+  say();
+  const needProject = () => { if (!project) throw new Error("Choose a project first: /open owner/name, /open <folder> or /create <folder>"); return project; };
 
   const session = async () => {
-    if (!run) run = await createRun(project, "test", settings.provider, home);
+    if (!run) run = await createRun(needProject(), "test", settings.provider, home);
     else if (await currentProvider(run) !== settings.provider) await withLock(path.join(run.directory, "writer.lock"), () => switchProvider(run, settings.provider), { wait: 0, purpose: "This run" });
     return run;
   };
@@ -230,6 +242,16 @@ export async function startShell(directory = ".") {
 
   const actions = {
     help: () => { for (const [name, [args, text]] of Object.entries(COMMANDS)) say(`  ${c.sky(`/${name}`.padEnd(8))} ${c.light(args.padEnd(30))} ${c.dim(text)}`); },
+    async open(text) {
+      if (!text) throw new Error("Name a project: /open owner/name, /open https://github.com/owner/name or /open <folder>");
+      say(c.dim("  Opening …"));
+      const { project: next, stale } = await openProject(text, { home });
+      await use(next, stale);
+    },
+    async create(text) {
+      if (!text) throw new Error("Name the new folder: /create ~/projects/my-app");
+      await use(await createProject(text));
+    },
     async ask(text) {
       if (!text) throw new Error("Add your question: /ask how are prices calculated?");
       const current = await session();
@@ -251,7 +273,7 @@ export async function startShell(directory = ".") {
     },
     async issue(text) {
       if (!text) throw new Error("Name an issue: /issue 12, /issue https://github.com/…/issues/12 or /issue notes/bug.md");
-      const { issue, repo } = await loadIssue(text, { home, repo: text.startsWith("https:") ? undefined : project });
+      const { issue, repo } = await loadIssue(text, { home, repo: text.startsWith("https:") ? undefined : needProject() });
       await solveIssue(await createRun(repo, "test", settings.provider, home), issue, { command: command ?? await detectTests(repo), mode: ["solo", "review"].includes(settings.mode) ? "team" : settings.mode });
     },
     async diff() {
@@ -284,6 +306,7 @@ export async function startShell(directory = ".") {
       say(`  Mission Control: ${c.sky(`http://localhost:${mission.port}`)}`);
     },
     async runs() {
+      needProject();
       const runs = (await listRuns(home)).filter((item) => item.source === project).slice(0, 10);
       if (!runs.length) say(c.dim("  No earlier sessions."));
       for (const [index, item] of runs.entries()) {
@@ -293,6 +316,7 @@ export async function startShell(directory = ".") {
       }
     },
     async resume(text) {
+      needProject();
       const item = (await listRuns(home)).filter((other) => other.source === project)[Number(text) - 1];
       if (!item) throw new Error("Use a number from /runs");
       run = await loadRun(item.id, home);
@@ -328,7 +352,7 @@ export async function startShell(directory = ".") {
       try {
         if (line === "/") actions.help();
         // Typed for the terminal; as a request it would cost tokens and do something else.
-        else if (/^(node\s+\S*cli\.js|everdawn)\s+(-|issue|run|create|deliver|watch|status|history|switch|rollback|runs|health|tool|eval|memory|extension)/.test(line)) throw new Error("That is a command for the terminal, not for this prompt. Leave with /exit and run it there, or use the commands here: type / for the list (/issue 1, then /pr)");
+        else if (/^(node\s+\S*cli\.js|everdawn)\s+(-|open|issue|run|create|deliver|watch|status|history|switch|rollback|runs|health|tool|eval|memory|extension)/.test(line)) throw new Error("That is a command for the terminal, not for this prompt. Leave with /exit and run it there, or use the commands here: type / for the list (/issue 1, then /pr)");
         else if (line.startsWith("/")) {
           const [, name, rest] = /^\/(\S+)\s*([^]*)$/.exec(line);
           if (!Object.hasOwn(actions, name)) {

@@ -31,11 +31,12 @@ cd ~/my-project
 everdawn
 ```
 
-Type what you want in plain words. `/help` lists the commands: `/mode` (solo, review, team or parallel), `/issue`, `/diff`, `/apply`, `/branch`, `/pr`, `/undo`, `/watch` and more. Ctrl+C stops the agents, twice leaves. Your project changes only when you say `/apply`, `/branch` or `/pr`.
+Type what you want in plain words. `/open owner/name` downloads a repository from GitHub and works on it, `/open <folder>` uses one you have, and `/create <folder>` starts a new one; no issue is needed. `/help` lists the commands: `/mode` (solo, review, team or parallel), `/issue`, `/diff`, `/apply`, `/branch`, `/pr`, `/undo`, `/watch` and more. Ctrl+C stops the agents, twice leaves. Your project changes only when you say `/apply`, `/branch` or `/pr`.
 
 Give it an issue instead:
 
 ```bash
+everdawn open you/project                                        # talk about a repository on GitHub, no issue needed
 everdawn issue https://github.com/you/project/issues/12          # or a number, or a Markdown file; result: a new local branch
 everdawn issue 12 --parallel 3 --pr                              # three writers, then push and open a pull request
 ```
