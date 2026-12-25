@@ -97,8 +97,8 @@ dl{margin:0}dt{font-weight:700;font-size:19px;margin-top:20px}dd{margin:2px 0 0;
 <p class="verdict" id="verdict" role="status">Log intact: all 4 fingerprints match.</p><button id="reset" type="button">Restore the original</button>
 <p style="margin-top:22px"><b>What it can't promise:</b> it shows a change, it doesn't prevent one. Someone who controls the whole computer could rebuild the entire chain. We say “tamper-evident”, never “tamper-proof”.</p></section>
 
-<section id="team"><h2>The team: four roles, one writer</h2>@@TEAM@@
-<p><b>Why only one writer?</b> Two agents changing the same file would overwrite each other. One writer keeps it simple and safe.</p>
+<section id="team"><h2>The team: four roles</h2>@@TEAM@@
+<p><b>Why one writer in this picture?</b> Two agents changing the same file would overwrite each other, so one writer is the normal case. For large tasks up to four writers can work at once: each gets its own files and its own copy, and Everdawn merges the parts before the checks. We have not yet measured whether that is better.</p>
 <p><b>Why fresh checkers?</b> If a checker sees the writer's reasoning, it tends to follow it. Ours form their own opinion. A reviewer must open a file before it can accept, and a tester must run something.</p>
 <p><b>When does it give up?</b> After two failed repairs Everdawn reports “not verified”. It never hides a failure.</p></section>
 
@@ -159,14 +159,14 @@ git -C .everdawn/runs/ID/workspace diff HEAD | git -C /path/to/your/project appl
 <p>Others see the same. <a href="https://www.vals.ai/research/multi-agent-vibe-code-bench">Vals AI</a> tested teams on 50 apps in October 2026: they cost 1.8 to 5.1 times as much and were clearly better in 1 of 4 comparisons.</p></section>
 
 <section id="limits"><h2>What it can't do yet</h2>
-<ul><li>We have compared Everdawn only with itself, not with other tools.</li><li>Our test projects are small. A real project has to confirm the results.</li><li>Only one agent writes at a time.</li><li>It doesn't read issues or open pull requests. You bring the change into your project by hand.</li><li>A checker can be wrong. A person should always make the last decision.</li></ul></section>
+<ul><li>We have compared Everdawn only with itself, not with other tools.</li><li>Our test projects are small. A real project has to confirm the results.</li><li>Several writers at once are new, and not measured yet.</li><li>It reads GitHub issues, but somebody has to start each one. It opens a pull request; merging stays with a person.</li><li>A checker can be wrong. A person should always make the last decision.</li></ul></section>
 
 <section id="future"><h2>Now, next and the ideal</h2>
-<div class="states"><div style="--c:var(--soft)"><h3>Now</h3><p><b>One task, one team.</b></p><p>You start a run on the command line and watch it in the browser. Everdawn checks the work. You take the change by hand.</p></div><div style="--c:var(--tester)"><h3>Next</h3><p><b>From issue to pull request.</b></p><p>Someone describes a problem on GitHub. Everdawn answers with a change, its test results and the review. A person accepts it or not.</p></div><div style="--c:var(--reviewer)"><h3>Ideal</h3><p><b>An engineering team you can check.</b></p><p>Many tasks move at once. People choose goals and make decisions. Agents do the work and bring the proof.</p></div></div>
+<div class="states"><div style="--c:var(--soft)"><h3>Now</h3><p><b>From issue to pull request, one at a time.</b></p><p>You give Everdawn a GitHub issue or a task and watch it in the browser. It checks the work and puts it on a branch or in a pull request.</p></div><div style="--c:var(--tester)"><h3>Next</h3><p><b>Proof on real projects.</b></p><p>Two weeks on a real project, and projects whose tests need installed packages. Everdawn picks up issues by itself. A person accepts each change or not.</p></div><div style="--c:var(--reviewer)"><h3>Ideal</h3><p><b>An engineering team you can check.</b></p><p>Many tasks move at once. People choose goals and make decisions. Agents do the work and bring the proof.</p></div></div>
 <h3>The next steps, in order</h3>
 <div class="scroll"><table><thead><tr><th>Step</th><th>What it adds</th><th>We go on only if</th></tr></thead><tbody>
 <tr><th>1. Pilot</th><td>Two weeks on one real project, with small changes</td><td>people accept most changes without rework</td></tr>
-<tr><th>2. Issue to pull request</th><td>Work starts and ends where teams already are</td><td>reviewing takes less time than writing the change</td></tr>
+<tr><th>2. Issue to pull request (built, now try it on real issues)</th><td>Work starts and ends where teams already are</td><td>reviewing takes less time than writing the change</td></tr>
 <tr><th>3. Real project setup</th><td>Tests that need installed packages</td><td>the sandbox stays as strict as today</td></tr>
 <tr><th>4. Several writers</th><td>Split a big task, merge the parts, test again</td><td>it beats one agent for a fair price</td></tr>
 <tr><th>5. Shared service</th><td>A queue, user accounts and stronger isolation</td><td>the pilot teams keep using it</td></tr></tbody></table></div>

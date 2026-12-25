@@ -10,7 +10,7 @@ import { assertProvider } from "./providers.js";
 import { roleLogs } from "./roles.js";
 import { c, clean, sunrise, wrap } from "./screen.js";
 import { ToolRunner } from "./tools.js";
-import { listRuns, missionState, sentence, serveWatch } from "./watch.js";
+import { listRuns, missionState, reason, sentence, serveWatch } from "./watch.js";
 import { createRun, currentProvider, git, homeDirectory, loadRun, rollback, switchProvider } from "./workspace.js";
 
 // The ways of working, from the cheapest to the most thorough.
@@ -78,7 +78,8 @@ export async function perform(run, task, options) {
   const interrupt = () => {
     if (controller.signal.aborted) process.exit(130); // asked twice: do not wait for the running command
     controller.abort();
-    say(c.warn("\n  Stopping after the current step. Ctrl+C again leaves at once."));
+    if (process.stdout.isTTY) process.stdout.write("\r\x1b[2K");
+    say(c.warn("  Stopping after the current step. Ctrl+C again leaves at once."));
   };
   process.on("SIGINT", interrupt);
   // Keys pressed meanwhile must not end up in the output; only Ctrl+C counts.
@@ -108,7 +109,7 @@ export async function report(run, result) {
   if (result.verified) {
     const last = state.checks.at(-1);
     say(`  ${c.good("✔ Checked and accepted")} ${c.dim([last.tests && `your tests pass (${last.tests.command})`, last.by !== "tests" && `accepted by ${last.by}`, state.repairs && `after ${state.repairs} repair${state.repairs > 1 ? "s" : ""}`].filter(Boolean).join(", "))}`);
-  } else if (result.stopped) say(`  ${c.bad("✖ Not accepted")} ${c.dim(clean(result.stopped))}${(result.defects ?? []).slice(0, 5).map((defect) => `\n${wrap(clip(clean(defect).split("\n")[0], 300), "    ")}`).join("")}`);
+  } else if (result.stopped) say(`  ${result.stopped === "stopped-by-owner" ? c.warn("■ Stopped") : c.bad("✖ Not accepted")} ${c.dim(clean(reason(result.stopped)))}${(result.defects ?? []).slice(0, 5).map((defect) => `\n${wrap(clip(clean(defect).split("\n")[0], 300), "    ")}`).join("")}`);
   else say(`  ${c.light("● Finished")} ${c.dim("not checked")}`);
   if (result.summary) say(`\n${wrap(result.summary)}\n`);
   for (const { added, removed, name } of files.slice(0, 25)) say(`    ${c.good(`+${added}`.padStart(5))} ${c.bad(`-${removed}`.padStart(5))}  ${clean(name)}`);
@@ -189,7 +190,7 @@ export async function startShell(directory = ".") {
       if (!text) throw new Error("Add your question: /ask how are prices calculated?");
       const current = await session();
       const result = await perform({ ...current, tools: ["list", "search", "read", "diff"] }, `Answer this question about the repository. Change nothing. Put the complete answer in the summary of your final reply: ${text}`, { title: text });
-      say(`\n${wrap(result.summary || result.stopped)}`);
+      say(`\n${wrap(result.summary || reason(result.stopped))}`);
     },
     async mode(text) {
       if (text && !MODES[text]) throw new Error(`Choose one of: ${Object.keys(MODES).join(", ")}`);

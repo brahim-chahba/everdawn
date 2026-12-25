@@ -24,6 +24,18 @@ function action({ tool, args = {} }) {
 }
 
 // One sentence per event worth showing; null for the rest.
+const REASONS = {
+  "token-limit": "the token budget is used up",
+  "time-limit": "the time is up",
+  "step-limit": "the step limit is reached",
+  "stopped-by-owner": "by you",
+  "policy-denials": "asked twice for something forbidden",
+  "repeated-failure": "the same error three times",
+  "verification-failed": "still rejected by the checks after the last repair",
+  "verification-error": "the checks could not finish",
+};
+export const reason = (name) => REASONS[name] ?? name;
+
 export function sentence({ type, data }) {
   switch (type) {
     case "run.started": return ["start", `New task: ${oneLine(data.title ?? data.task)}`];
@@ -48,14 +60,14 @@ export function sentence({ type, data }) {
     case "verification.completed": {
       if (data.verdict === "accept") return ["accept", "Check passed"];
       if (data.verdict === "reject") return ["reject", `Sent back: ${oneLine(data.defects?.[0])}`];
-      return ["warn", `Check not finished: ${oneLine(data.error ?? data.stopped)}`];
+      return ["warn", `Check not finished: ${oneLine(data.error ?? reason(data.stopped))}`];
     }
     case "run.completed": {
       if (data.steps) return ["plan", data.steps[0].files ? `Work split into ${data.steps.length} parts` : `Plan ready: ${data.steps.length} steps`];
       if (data.verdict) return data.verdict === "accept" ? ["accept", "Accepts the work"] : ["reject", `Rejects: ${oneLine(data.defects?.[0])}`];
       return ["accept", "Finished"];
     }
-    case "run.stopped": return ["reject", `Stopped: ${data.reason}`];
+    case "run.stopped": return ["reject", `Stopped: ${reason(data.reason)}`];
     default: return null;
   }
 }
@@ -171,7 +183,7 @@ export function missionState(events, helpers = [], working = false) {
       refused: stream.filter((entry) => entry.kind === "refused"),
     },
     summary: phase === "accepted" || phase === "finished" ? end.data.summary : undefined,
-    reason: stop && oneLine(stop),
+    reason: stop && oneLine(reason(stop)),
     events: stream.slice(-200),
   };
 }
