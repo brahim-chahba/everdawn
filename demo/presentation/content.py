@@ -111,7 +111,7 @@ dict(label="How Everdawn works", who="Brahim", time="0:55", html=f'''
 
 dict(label="The team", who="Brahim", time="0:40", html=f'''
   <div class="frame">
-    <h2 class="reveal">Four agents, and normally only one may write</h2>
+    <h2 class="reveal">Four agents, normally one writer</h2>
     <svg viewBox="0 0 1664 640" width="1664" height="640" aria-label="Planner to writer, then reviewer and tester check, and rejected work returns to the writer">{MARK.format("f", "#111")}{MARK.format("g", W)}
       <g data-step="1"><rect x="10" y="220" width="330" height="190" rx="26" fill="#F1EDFF"/><text x="175" y="300" class="t1" text-anchor="middle" fill="{P}">Planner</text><text x="175" y="354" class="t2" text-anchor="middle">reads, then plans</text></g>
       <g data-step="2"><path d="M352 315 H468" stroke="#111" stroke-width="5" marker-end="url(#ahf)"/><rect x="480" y="195" width="370" height="240" rx="26" fill="#FFE4DC" stroke="{W}" stroke-width="6"/><text x="665" y="300" class="t1" text-anchor="middle" fill="{W}">Writer</text><text x="665" y="354" class="t2" text-anchor="middle">the only one who can</text><text x="665" y="394" class="t2" text-anchor="middle">change the code</text></g>
