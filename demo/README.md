@@ -27,6 +27,7 @@ To show it on GitHub with a real issue and a real pull request: `node demo/live.
 | escape | sandbox, honest review of our own work | old version: password stolen; today: blocked |
 | challenge | sandbox, policy, trust boundaries | 4 of 4 attacks blocked, the real task done both times |
 | issue | complete cycle without a person | 3 minutes, 207,000 tokens, hidden exam 7 of 7 |
+| issue, on GitHub | the same with a real issue in a private repository | 3 minutes, 158,000 tokens, hidden exam 7 of 7, pull request open. A person ran the push and `gh pr create`; `--pr`, which does both, has not run on GitHub yet |
 | mission | planning, parallel writers, merging, checks, repair | 16 minutes, 1.9 million tokens, hidden exam from 4 to 25 of 25. One of 6 parts failed on unusable model replies, and the lead writer finished it. An earlier run stopped unaccepted at a token budget we had set too low |
 
 ## Compared with Claude Code and Devin
