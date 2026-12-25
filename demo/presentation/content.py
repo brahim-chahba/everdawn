@@ -88,7 +88,7 @@ dict(label="State of the art", who="Siham", time="0:45", html=f'''
     <p class="src reveal" style="--d:2">arXiv 2210.03629 and 2405.15793 · Claude Code documentation · Vals AI, “Do Agent Teams Pay Off?”, 9 Oct 2026</p>
   </div>''',
  say="Where is the field? In 2022, ReAct taught models to think, act and look. In 2024, SWE-agent showed that better tools around the model give better code. Now we have teams of agents. But in October, Vals AI tested teams on fifty apps. They cost up to five times more, and were clearly better in only one of four comparisons. So we didn't ask “how many agents?” We asked “who checks them?” Brahim?",
- know="Position us honestly: big products are ahead of us in features such as parallel writers, apps and pull requests. Our focus is control and evidence. “Clearly better” on the slide means statistically significant.",
+ know="Position us honestly: big products are ahead of us in apps, integrations and experience. We now have parallel writers and pull requests too, but have not measured the parallel writers yet. Our focus is control and evidence. “Clearly better” on the slide means statistically significant.",
  ask=[("What is different from Claude Code or Codex?", "We can run them inside Everdawn. We add the same rules for every model, a check by a fresh agent, a record that shows tampering, and switching models in the middle of a task."),
       ("Why didn't you compare with them?", "We haven't yet. It is our next measurement. We only compared Everdawn with itself.")]),
 
