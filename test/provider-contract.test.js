@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import test from "node:test";
 import { assertProvider, callProvider, parseProvider } from "../src/providers.js";
 import { contextBudget } from "../src/context.js";
+import { classifyProviderFailure } from "../src/provider-health.js";
 
 async function fakeProvider(handler) {
   const requests = [];
@@ -282,4 +283,9 @@ test("groq adapter asks for JSON from the chosen model", async () => {
     await fake.close();
   }
   await withEnv({ GROQ_API_KEY: "" }, () => assert.rejects(callProvider("groq", "p", "/w"), /GROQ_API_KEY is required/));
+});
+
+test("Claude reaching for a tool of its own counts as an unusable reply, which is asked again", async () => {
+  async function* query() { yield { type: "result", subtype: "error_max_turns", is_error: true }; }
+  await assert.rejects(callProvider("claude", "x", "/tmp", async () => ({ query })), (error) => classifyProviderFailure(error) === "invalid-response");
 });

@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Everdawn explained</title>
+<meta name="claude:search" content="A complete beginner's guide to Everdawn, a harness that controls and checks AI coding agents. Starts from what a model and an agent are, then uses diagrams to show the architecture, sandbox, sealed log and team of agents, how it was built, how to use it, where it is worth using, test results, limits, and the next and ideal future state. Also: explainer, documentation, vision.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@@FONTS@@
+/* Layout idea: a readable column with full-width diagrams; each agent keeps one colour everywhere, as in the talk. */
+:root{color-scheme:light;--ground:#fff;--card:#fff;--panel:#F4F4F7;--zone:#F5F2FF;--cool:#EAF6FD;--hot:#FFECE6;--good:#E7F6EC;--ink:#131316;--soft:#5A5A64;--line:#D7D7DF;--planner:#6A3BE0;--writer:#D43A17;--reviewer:#13763A;--tester:#0A6A9F;--disp:'Bricolage Grotesque',system-ui,sans-serif;--text:'DM Sans',system-ui,sans-serif;--mono:'DM Mono',ui-monospace,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--ground:#16161A;--card:#1E1E24;--panel:#222229;--zone:#201C2E;--cool:#16262F;--hot:#3A201A;--good:#172B1F;--ink:#F1F1F4;--soft:#B1B1BC;--line:#42424D;--planner:#B7A0FF;--writer:#FF8C6E;--reviewer:#6FD694;--tester:#74C6F2}}
+:root[data-theme=dark]{color-scheme:dark;--ground:#16161A;--card:#1E1E24;--panel:#222229;--zone:#201C2E;--cool:#16262F;--hot:#3A201A;--good:#172B1F;--ink:#F1F1F4;--soft:#B1B1BC;--line:#42424D;--planner:#B7A0FF;--writer:#FF8C6E;--reviewer:#6FD694;--tester:#74C6F2}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:16px}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--ground);color:var(--ink);font:400 18px/1.6 var(--text)}
+.wrap{max-width:1320px;margin:auto;padding:48px 28px 96px;display:grid;grid-template-columns:220px minmax(0,1fr);gap:56px}
+nav{position:sticky;top:24px;align-self:start;max-height:calc(100vh - 48px);overflow:auto;font-size:16px}nav ol{list-style:none;margin:0;padding:0}nav a{display:block;padding:6px 10px;border-radius:6px;color:var(--soft);text-decoration:none}nav a:hover{background:var(--panel);color:var(--ink)}nav b{display:block;padding:14px 10px 4px;color:var(--ink)}
+:focus-visible{outline:3px solid var(--planner);outline-offset:2px}
+main{min-width:0;max-width:1000px}
+h1,h2,h3{font-family:var(--disp);line-height:1.1;text-wrap:balance;margin:0}h1{font-size:clamp(40px,6.4vw,76px);font-weight:800;letter-spacing:-.02em;max-width:14ch}h2{font-size:clamp(29px,3.6vw,42px);font-weight:800;margin-bottom:16px}h3{font-size:23px;margin:32px 0 8px}
+p,li,dd{max-width:68ch}p{margin:0 0 16px}section{margin-top:88px}.lead{font-size:22px;line-height:1.5;margin-top:24px}
+a{color:inherit}ul,ol{padding-left:1.3em;margin:0 0 16px}li{margin-bottom:8px}
+figure{margin:28px 0}.pan{overflow-x:auto}figure svg{display:block;width:100%;height:auto}figcaption{color:var(--soft);font-size:16px;margin-top:12px;max-width:72ch}
+svg text{font-family:var(--text);fill:var(--ink)}svg .n{font:700 17px var(--disp)}svg .h{font:800 24px var(--disp)}svg .s{font-size:14px;fill:var(--soft)}svg .s2{font-size:16px}svg .l{font-size:12.5px;font-weight:700;letter-spacing:.02em}svg .z{font:700 17px var(--disp)}
+svg .l:not([fill]){fill:var(--soft)}svg .z[fill="var(--planner)"]{fill:var(--planner)}svg .z[fill="var(--tester)"]{fill:var(--tester)}svg .z[fill="var(--reviewer)"]{fill:var(--reviewer)}svg .z[fill="var(--soft)"]{fill:var(--soft)}svg .l[fill]{fill:var(--writer)}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:28px}.pair>div{border-top:4px solid var(--c,var(--ink));padding-top:14px}.pair h3{margin-top:0}.pair p{font-size:17px}
+.scroll{overflow-x:auto;margin:20px 0}table{border-collapse:collapse;width:100%;min-width:600px;font-size:17px}th,td{text-align:left;padding:11px 18px 11px 0;border-bottom:1px solid var(--line);vertical-align:top}thead th{color:var(--soft);font-weight:500}tbody th{font-weight:700}.yes{color:var(--reviewer);font-weight:700}.no{color:var(--soft)}
+pre{background:var(--panel);border-radius:8px;padding:14px 16px;overflow-x:auto;font:500 15px/1.55 var(--mono);margin:8px 0 18px}code{font:500 .88em var(--mono);background:var(--panel);padding:1px 5px;border-radius:4px}pre code{background:none;padding:0;font-size:1em}
+.steps{list-style:none;padding:0;counter-reset:s}.steps>li{counter-increment:s;position:relative;padding:0 0 22px 60px;max-width:none}.steps>li::before{content:counter(s);position:absolute;left:0;top:0;width:38px;height:38px;border-radius:50%;background:var(--ink);color:var(--ground);font:800 19px/38px var(--disp);text-align:center}.steps>li:not(:last-child)::after{content:"";position:absolute;left:18px;top:44px;bottom:4px;width:2px;background:var(--line)}.steps h3{margin:4px 0 6px}
+.chain{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:22px 0 12px}.link{border:2px solid var(--reviewer);background:var(--good);border-radius:8px;padding:14px}.link.broken{border-color:var(--writer);background:var(--hot)}.link label{display:block;font-weight:700;margin-bottom:6px}.link input{width:100%;font:500 16px var(--text);padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}.link p{font-size:14px;margin:10px 0 0;color:var(--soft)}.link code{background:none;padding:0;color:var(--ink);font-size:14px}.verdict{font-weight:700;min-height:1.6em}button{font:700 16px var(--text);padding:9px 16px;border:2px solid var(--ink);border-radius:8px;background:var(--card);color:var(--ink);cursor:pointer}button:hover{background:var(--panel)}
+.bars{display:grid;gap:14px;margin:24px 0 12px}.bar{display:grid;grid-template-columns:250px minmax(0,1fr) 92px;gap:18px;align-items:center}.bar i{display:block;height:36px;border-radius:6px;background:var(--c);width:var(--w)}.bar span:nth-child(2){background:var(--panel);border-radius:6px}.bar b{font:800 26px var(--disp)}
+.road{list-style:none;padding:0;margin:20px 0}.road li{display:grid;grid-template-columns:24px 230px minmax(0,1fr);gap:16px;padding:11px 0;border-bottom:1px solid var(--line);max-width:none}.dot{width:18px;height:18px;margin-top:6px;border-radius:50%;border:3px solid var(--reviewer)}.full .dot{background:var(--reviewer)}.half .dot{background:linear-gradient(90deg,var(--reviewer) 50%,transparent 50%)}.none .dot{border:3px dashed var(--soft)}
+.shot{border:2px solid var(--line);border-radius:10px;width:100%;display:block}
+.states{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin:24px 0}.states>div{padding:4px 24px 0;border-left:4px solid var(--c)}.states h3{margin-top:0;font-size:28px}.states p{font-size:17px}
+dl{margin:0}dt{font-weight:700;font-size:19px;margin-top:20px}dd{margin:2px 0 0;color:var(--soft)}
+@media (max-width:980px){.wrap{grid-template-columns:minmax(0,1fr);gap:28px;padding:28px 18px 64px}nav{position:static;max-height:none}nav ol{columns:2}nav b{display:none}.chain{grid-template-columns:1fr 1fr}.states{grid-template-columns:1fr;gap:28px}section{margin-top:64px}}
+@media (max-width:760px){.pan::before{content:"Swipe sideways to see all of it";position:sticky;left:0;display:inline-block;font-size:14px;color:var(--soft);margin-bottom:8px}}
+@media (max-width:560px){.bar{grid-template-columns:minmax(0,1fr) 70px}.bar span:first-child{grid-column:1/-1}.road li{grid-template-columns:24px minmax(0,1fr)}.road li>:last-child{grid-column:2}.chain{grid-template-columns:1fr}}
+</style></head><body><div class="wrap">
+<nav aria-label="Contents"><ol>
+<li><b>Start</b><a href="#short">In one minute</a></li><li><a href="#theory">Model, agent, harness</a></li><li><a href="#problem">The problem</a></li>
+<li><b>How it works</b><a href="#parts">The parts</a></li><li><a href="#example">One task, step by step</a></li><li><a href="#gate">The gate</a></li><li><a href="#sandbox">The sandbox</a></li><li><a href="#log">The sealed log</a></li><li><a href="#team">The team of agents</a></li><li><a href="#correct">Correcting itself</a></li><li><a href="#swap">Switching AI models</a></li>
+<li><b>In practice</b><a href="#built">How it is built</a></li><li><a href="#use">How to use it</a></li><li><a href="#value">Where it is worth it</a></li><li><a href="#results">What we measured</a></li><li><a href="#others">Compared with others</a></li><li><a href="#limits">Limits</a></li>
+<li><b>Future</b><a href="#future">Now, next, ideal</a></li><li><a href="#words">Words and questions</a></li></ol></nav>
+<main>
+<header><h1>Everdawn, explained from zero</h1>
+<p class="lead">AI can now write software by itself. It is fast, and it is sometimes wrong while sounding sure. Everdawn lets an AI do the work, limits what it can touch, checks the result and records every step.</p></header>
+
+<section id="short" style="margin-top:56px"><h2>In one minute</h2>
+<p>Imagine a brilliant new intern. They work at any hour and know every programming language. They also say “finished” too early, open doors they shouldn't, and forget to write down what they did.</p>
+<p>You wouldn't send them home. You would give them a desk of their own, a key that opens only the right doors, a colleague who checks their work, and a logbook. <b>The AI is the intern. Everdawn is everything around them.</b></p>
+<div class="pair" style="margin-top:28px"><div style="--c:var(--planner)"><h3>What it is</h3><p>A program for the command line, on Linux or Windows with WSL. You can watch it work in a browser.</p></div><div style="--c:var(--writer)"><h3>What it does</h3><p>It takes a task in plain words, lets AI agents change a copy of your code, and gives you a checked result.</p></div><div style="--c:var(--reviewer)"><h3>What it isn't</h3><p>It isn't a new AI model, and it doesn't replace Claude or Codex. It puts them to work under rules.</p></div></div></section>
+
+<section id="theory"><h2>Model, agent, harness</h2>
+<p>Three words are often mixed up. They fit inside each other like boxes.</p>@@AGENT@@
+<p><b>A model</b> takes text and predicts useful text. It can describe how to fix a bug, but it can't open a file.</p>
+<p><b>An agent</b> is a model in a loop. The model asks for an action, a program carries it out, and the model sees the result and chooses the next action. Researchers described this pattern in 2022 under the name <a href="https://arxiv.org/abs/2210.03629">ReAct</a>.</p>
+<p><b>A harness</b> is the program that carries out those actions. It decides what the model sees, what it may do, when it must stop, and what counts as finished. In 2024, <a href="https://arxiv.org/abs/2405.15793">SWE-agent</a> showed that better tools around a model help it write better software.</p>
+<p>This leads to our main rule: <b>the model proposes, the harness decides.</b> A request from a model is a wish. Nothing happens until Everdawn agrees.</p></section>
+
+<section id="problem"><h2>Three ways an agent can fail you</h2>
+<div class="scroll"><table><thead><tr><th>The failure</th><th>What we or others saw</th><th>Everdawn's answer</th></tr></thead><tbody>
+<tr><th>It says “finished” too early</th><td>In one of our tests, the first “finished” was wrong 3 times out of 3.</td><td>Your tests and a fresh agent check the work.</td></tr>
+<tr><th>It reaches too far</th><td>In July 2026, <a href="https://www.pillar.security/blog/the-week-of-sandbox-escapes">researchers escaped the sandboxes</a> of four well-known coding agents.</td><td>A gate before every action, and a closed room for commands.</td></tr>
+<tr><th>It leaves no proof</th><td>An agent's summary is written by the agent itself.</td><td>A sealed log written by Everdawn.</td></tr></tbody></table></div>
+<p>People feel this. In the <a href="https://survey.stackoverflow.co/2025/ai">Stack Overflow survey of 2025</a>, 46% of developers distrusted the accuracy of AI tools and 33% trusted it.</p></section>
+
+<section id="parts"><h2>The parts and how they connect</h2>@@ARCH@@
+<p>Follow the red arrows. The model sends back one proposed action. The gate looks at it. A refusal goes back to the agent, which can try something else. An allowed action goes ahead: commands run in the sandbox, always on the private copy. The log receives everything, including refusals.</p></section>
+
+<section id="example"><h2>One task, step by step</h2>
+<p>This really happened on 24 December 2026. A small shop charged wrong prices, although all of its tests passed. The correct rules were in a document.</p>
+<ol class="steps">
+<li><h3>You give the task</h3><p>“Customers are charged the wrong price. Make <code>src/price.js</code> follow <code>docs/pricing.md</code> exactly.” Everdawn makes a private copy of the shop.</p></li>
+<li><h3>The planner reads</h3><p>It opens the rules and the code, and writes a list of steps. It can't change anything.</p></li>
+<li><h3>The writer works</h3><p>It asks to read files, change the code and run the tests. Each request passes the gate. If a test fails, it sees why and tries again.</p></li>
+<li><h3>The writer says “finished”</h3><p>Everdawn takes this as a claim. It runs your tests on a clean copy.</p></li>
+<li><h3>Two fresh agents check</h3><p>The reviewer compares the change with every rule. The tester writes its own small checks and runs them.</p></li>
+<li><h3>Both accept, and you decide</h3><p>The shop itself was never touched. The whole run took 1 minute 52 seconds.</p></li></ol>
+<figure><img class="shot" src="@@SHOT@@" alt="Mission Control during a run: planner done, writer waiting, reviewer and tester thinking, with the plan, live events and code changes below"><figcaption>Mission Control during a similar run on the same shop. It shows each agent, the plan, every event and the code as it changes.</figcaption></figure></section>
+
+<section id="gate"><h2>The gate: what is this agent allowed to do?</h2>
+<p>For each run, you choose one of four permission levels. The gate is ordinary code with fixed rules. It is not an AI, so no clever sentence can persuade it.</p>
+<div class="scroll"><table><thead><tr><th>Level</th><th>Read files</th><th>Change files</th><th>Run commands</th><th>Internet</th></tr></thead><tbody>
+<tr><th><code>read-only</code></th><td class="yes">Yes</td><td class="no">No</td><td class="no">No</td><td class="no">No</td></tr>
+<tr><th><code>edit</code></th><td class="yes">Yes</td><td class="yes">Yes</td><td class="no">No</td><td class="no">No</td></tr>
+<tr><th><code>test</code></th><td class="yes">Yes</td><td class="yes">Yes</td><td class="yes">Yes, in the sandbox</td><td class="no">No</td></tr>
+<tr><th><code>network-approved</code></th><td class="yes">Yes</td><td class="yes">Yes</td><td class="yes">Yes, in the sandbox</td><td>Only for one command that a person approves by hand</td></tr></tbody></table></div>
+<p>An agent working on its own never gets internet for its commands, at any level. Add-ons follow the same principle: they can take rights away, but never add any.</p></section>
+
+<section id="sandbox"><h2>The sandbox: a closed room for commands</h2>
+<p>Running a command written by an AI is the riskiest moment. So Everdawn builds a small closed room for each command and removes it afterwards.</p>@@SANDBOX@@
+<p><b>The theory:</b> Linux can give a program its own private view of the computer. The feature is called <i>namespaces</i>, and containers such as Docker use it too. If the program's view contains no home folder and no network, there is nothing to steal and no way to send it.</p>
+<p><b>What it can't promise:</b> it is not a separate computer. A flaw in Linux itself could open the room. We also found a hole of our own: a file left behind in the workspace could make a trusted program outside run a command. We closed it, and a test now guards it.</p></section>
+
+<section id="log"><h2>The sealed log: try to cheat</h2>
+<p>Every entry in the log gets a <i>fingerprint</i>, a short code calculated from its text <b>and from the fingerprint before it</b>. Change one word, and that fingerprint changes. The next entry still holds the old one, so the chain breaks.</p>
+<p>Edit any text below:</p>
+<div class="chain" id="chain">@@CHAIN@@</div>
+<p class="verdict" id="verdict" role="status">Log intact: all 4 fingerprints match.</p><button id="reset" type="button">Restore the original</button>
+<p style="margin-top:22px"><b>What it can't promise:</b> it shows a change, it doesn't prevent one. Someone who controls the whole computer could rebuild the entire chain. We say “tamper-evident”, never “tamper-proof”.</p></section>
+
+<section id="team"><h2>The team: four roles</h2>@@TEAM@@
+<p><b>Why one writer in this picture?</b> Two agents changing the same file would overwrite each other, so one writer is the normal case. For large tasks up to four writers can work at once: each gets its own files and its own copy, and Everdawn merges the parts before the checks. We have not yet measured whether that is better.</p>
+<p><b>Why fresh checkers?</b> If a checker sees the writer's reasoning, it tends to follow it. Ours form their own opinion. A reviewer must open a file before it can accept, and a tester must run something.</p>
+<p><b>When does it give up?</b> After two failed repairs Everdawn reports “not verified”. It never hides a failure.</p></section>
+
+<section id="correct"><h2>Correcting itself, with a stop button</h2>
+<p>When an action fails, the agent sees the error and tries another way. This simple loop gave us our strongest result. It also needs limits, because a confused agent would try forever and spend money.</p>
+<div class="scroll"><table><thead><tr><th>What happens</th><th>Everdawn stops the run after</th></tr></thead><tbody><tr><th>The gate refuses an action</th><td>2 refusals</td></tr><tr><th>The same action fails in the same way</th><td>3 times</td></tr><tr><th>The model's answer makes no sense</th><td>3 in a row</td></tr><tr><th>The checkers reject the work</th><td>2 repairs</td></tr><tr><th>The connection is lost</th><td>6 in a row</td></tr><tr><th>Time or tokens run out</th><td>the limit you set</td></tr></tbody></table></div></section>
+
+<section id="swap"><h2>Switching AI models in the middle of a task</h2>
+<p>AI companies change prices, limits and quality. If your work lives inside one company's chat, you are tied to it. Everdawn keeps the task, plan, code and history itself, in its own format. The model is a replaceable part.</p>
+<p>You can start with Claude, reach its limit, and continue with Codex from the same point. You can also write rules for this, such as “plan with Claude, write with Codex”.</p>
+<p>Everdawn also keeps <b>memory</b>: short notes about a project that help the next run. Notes written by an agent are marked as less trustworthy than yours, and no note can change the gate's rules.</p></section>
+
+<section id="built"><h2>How it is built</h2>
+<p>About 2,800 lines of JavaScript, one shell script for the sandbox, and 123 automated tests. We chose JavaScript because the official Claude and Codex packages exist for it.</p>
+<div class="scroll"><table><thead><tr><th>Job</th><th>Main files in <code>src/</code></th><th>In plain words</th></tr></thead><tbody>
+<tr><th>Front door</th><td><code>cli.js</code>, <code>watch.js</code></td><td>Your commands, and Mission Control</td></tr>
+<tr><th>Thinking loop</th><td><code>agent.js</code>, <code>context.js</code></td><td>Ask, act, look, repeat; choose what the model sees</td></tr>
+<tr><th>AI connections</th><td><code>providers.js</code>, <code>routing.js</code></td><td>Claude, Codex, cloud and local models; rules for switching</td></tr>
+<tr><th>Safety</th><td><code>policy.js</code>, <code>tools.js</code>, <code>sandbox.sh</code></td><td>The gate, the allowed tools and the closed room</td></tr>
+<tr><th>Evidence</th><td><code>event-log.js</code>, <code>workspace.js</code></td><td>The sealed log, private copies and saved states</td></tr>
+<tr><th>Quality</th><td><code>roles.js</code>, <code>verify.js</code>, <code>eval.js</code></td><td>The team, the checks and our measurements</td></tr>
+<tr><th>Add-ons</th><td><code>extensions.js</code>, <code>mcp.js</code>, <code>hooks.js</code></td><td>Extra skills and tools, locked to an exact version</td></tr></tbody></table></div>
+<h3>The way we worked</h3>
+<ol><li><b>Attack first.</b> We reproduce a threat, fix it, and add a test so it can't return. We track 28 threats and gaps; 1 is open and 1 risk is accepted.</li><li><b>Measure before and after.</b> A hidden test, which the agent never sees, decides if a task is solved.</li><li><b>Keep what pays off.</b> A feature that hasn't proved itself stays optional.</li></ol>
+<h3>The stages</h3>
+<ol class="road"><li class="full"><i class="dot"></i><b>0 to 2: Research, design</b><span>The idea, the security model and the first plan</span></li><li class="full"><i class="dot"></i><b>3: First version</b><span>Private copy, gate, sandbox, log</span></li><li class="half"><i class="dot"></i><b>4: Any AI model</b><span>Claude, Codex and a cloud model checked live; a model on your own computer is still to do</span></li><li class="full"><i class="dot"></i><b>5: Hardening</b><span>Attack paths found, closed and tested</span></li><li class="full"><i class="dot"></i><b>6: Add-ons</b><span>Skills and tools from others, without extra rights</span></li><li class="full"><i class="dot"></i><b>7: Memory and plans</b><span>77% less text per request, measured on one run</span></li><li class="full"><i class="dot"></i><b>8: Self-correction</b><span>From 14 to 23 of 24 attempts solved</span></li><li class="half"><i class="dot"></i><b>9: Team of agents</b><span>Works; the benefit of the full team is not shown yet</span></li><li class="none"><i class="dot"></i><b>10: Product</b><span>Planned. Mission Control is a first piece</span></li></ol></section>
+
+<section id="use"><h2>How to use it</h2>
+<p>You need Linux or Windows with WSL, Node.js 22 or newer, and Git. Run these commands in Everdawn's folder.</p>
+<ol class="steps">
+<li><h3>Install and check</h3><pre>npm ci
+npm run doctor</pre><p>The doctor checks your tools and starts the sandbox once.</p></li>
+<li><h3>Check that the AI answers</h3><pre>node src/cli.js health claude:claude-haiku-5-5</pre></li>
+<li><h3>Create a run</h3><pre>node src/cli.js create /path/to/your/project --profile test --provider claude:claude-haiku-5-5</pre><p>It prints an ID. Copy it and use it in place of <code>ID</code> below. Your project must be a Git project with its changes committed.</p></li>
+<li><h3>Open Mission Control in a second terminal</h3><pre>node src/cli.js watch</pre><p>Then open <code>http://localhost:4173</code>.</p></li>
+<li><h3>Give the task</h3><pre>node src/cli.js run ID "Describe one small change here" --verify '["npm","test"]'</pre><p>This uses one agent and a reviewer, our advice for work that matters. Add <code>--team</code> for all four roles. Replace <code>npm test</code> with your project's own test command.</p></li>
+<li><h3>Look, then take it</h3><p>If you see <code>"verified": true</code>, your tests passed and the checkers accepted. Read the change yourself, then bring it into your project:</p><pre>git -C .everdawn/runs/ID/workspace add -N .
+git -C .everdawn/runs/ID/workspace diff HEAD | git -C /path/to/your/project apply</pre></li></ol>
+<h3>How to describe a task well</h3>
+<div class="pair"><div style="--c:var(--writer)"><p><b>Weak:</b> “Improve the prices.”</p><p>Nobody can check this, so no agent can either.</p></div><div style="--c:var(--reviewer)"><p><b>Strong:</b> “Make <code>src/price.js</code> follow <code>docs/pricing.md</code>. Add a test for each rule.”</p><p>It names the place, the rule and the proof.</p></div></div></section>
+
+<section id="value"><h2>Where it is worth it</h2>@@FIT@@
+<h3>It is most capable at</h3>
+<ul><li><b>Small changes with written rules.</b> The reviewer needs something to compare with.</li><li><b>Code where a mistake is expensive,</b> such as prices, invoices or access rights.</li><li><b>Teams that must show what an AI did.</b> The log answers who did what, and when.</li><li><b>Teams that use several AI providers.</b> The rules stay the same for all.</li><li><b>Comparing AI models fairly.</b> The hidden tests are built in.</li></ul>
+<h3>Choose something else for</h3>
+<ul><li>Vague ideas and visual design, where nobody wrote down what “right” means.</li><li>Projects whose tests need the internet or installed packages in ignored folders such as <code>node_modules</code>. This doesn't work yet.</li><li>Very large changes that need several people at once.</li></ul>
+<h3>The price of checking</h3><p>More agents use more tokens, the units in which AI use is paid. In one test, adding a reviewer took about 63% more tokens. In another, the full team took about 32% more than one agent. It is worth it when a missed mistake would cost more.</p></section>
+
+<section id="results"><h2>What we measured</h2>
+<h3>Seeing its own errors helped most</h3>
+<div class="bars"><div class="bar" style="--c:var(--soft);--w:58.3%"><span>Stops at the first error</span><span><i></i></span><b>14 / 24</b></div><div class="bar" style="--c:var(--writer);--w:95.8%"><span>Sees its errors, tries again</span><span><i></i></span><b>23 / 24</b></div><div class="bar" style="--c:var(--reviewer);--w:100%"><span>The same, plus a reviewer</span><span><i></i></span><b>24 / 24</b></div></div>
+<p class="soft" style="color:var(--soft);font-size:16px">Attempts solved: 8 small tasks, 3 times each, model SubQ, 23 December 2026. The jump from 14 to 23 is very unlikely to be luck (p = 0.004). The last step is a single attempt and proves nothing.</p>
+<div class="scroll"><table><thead><tr><th>Question</th><th>Result</th><th>Our conclusion</th></tr></thead><tbody>
+<tr><th>Can the reviewer find bugs?</th><td>It caught 44 of 48 planted bugs and wrongly rejected 2 of 24 correct changes.</td><td>Yes. New bugs should confirm it, because we improved its instructions on these.</td></tr>
+<tr><th>Does it stop a false “finished”?</th><td>It rejected all 4 wrong versions, and the writer repaired each one.</td><td>Yes, on this one task.</td></tr>
+<tr><th>Does a reviewer solve more tasks?</th><td>3 of 3 with, 3 of 3 without.</td><td>Not shown.</td></tr>
+<tr><th>Is a full team better than one agent?</th><td>Both solved everything we compared.</td><td>Not shown. The team is optional.</td></tr></tbody></table></div>
+<p>Others see the same. <a href="https://www.vals.ai/research/multi-agent-vibe-code-bench">Vals AI</a> tested teams on 50 apps in October 2026: they cost 1.8 to 5.1 times as much and were clearly better in 1 of 4 comparisons.</p></section>
+
+<section id="others"><h2>Compared with Claude Code and Devin</h2>
+<p>These three abilities were missing in Everdawn. Now they are built, but the other tools have had them for longer and are more mature.</p>
+<div class="scroll"><table><thead><tr><th>Ability</th><th>Other tools</th><th>Everdawn now</th></tr></thead><tbody>
+<tr><th>Several agents writing at the same time</th><td>Claude Code: agent teams, still experimental. Devin: many sessions in parallel</td><td>Built: 2 to 4 writers with <code>--parallel</code>. Not measured yet</td></tr>
+<tr><th>Splitting work and merging it</th><td>Claude Code: a shared task list</td><td>Built: a planner splits the work by files, Everdawn merges the parts, a lead writer joins them</td></tr>
+<tr><th>Issue in, pull request out</th><td>Devin: takes Linear and Jira tickets and answers with pull requests</td><td>Built for GitHub issues. No Linear or Jira, and a person starts each one</td></tr>
+</tbody></table></div>
+<p style="color:var(--soft);font-size:16px">Sources, read on 25 December 2026: <a href="https://code.claude.com/docs/en/agent-teams">Claude Code, agent teams</a>; Devin, <a href="https://docs.devin.ai/integrations/linear">Linear</a> and <a href="https://docs.devin.ai/integrations/jira">Jira</a>.</p></section>
+<section id="limits"><h2>What it can't do yet</h2>
+<ul><li>We have compared Everdawn only with itself, not with other tools.</li><li>Our test projects are small. A real project has to confirm the results.</li><li>Several writers at once are new, and not measured yet.</li><li>It reads GitHub issues, but somebody has to start each one. It opens a pull request; merging stays with a person.</li><li>A checker can be wrong. A person should always make the last decision.</li></ul></section>
+
+<section id="future"><h2>Now, next and the ideal</h2>
+<div class="states"><div style="--c:var(--soft)"><h3>Now</h3><p><b>From issue to pull request, one at a time.</b></p><p>You give Everdawn a GitHub issue or a task and watch it in the browser. It checks the work and puts it on a branch or in a pull request.</p></div><div style="--c:var(--tester)"><h3>Next</h3><p><b>Proof on real projects.</b></p><p>Two weeks on a real project, and projects whose tests need installed packages. Everdawn picks up issues by itself. A person accepts each change or not.</p></div><div style="--c:var(--reviewer)"><h3>Ideal</h3><p><b>An engineering team you can check.</b></p><p>Many tasks move at once. People choose goals and make decisions. Agents do the work and bring the proof.</p></div></div>
+<h3>The next steps, in order</h3>
+<div class="scroll"><table><thead><tr><th>Step</th><th>What it adds</th><th>We go on only if</th></tr></thead><tbody>
+<tr><th>1. Pilot</th><td>Two weeks on one real project, with small changes</td><td>people accept most changes without rework</td></tr>
+<tr><th>2. Issue to pull request (built, now try it on real issues)</th><td>Work starts and ends where teams already are</td><td>reviewing takes less time than writing the change</td></tr>
+<tr><th>3. Real project setup</th><td>Tests that need installed packages</td><td>the sandbox stays as strict as today</td></tr>
+<tr><th>4. Several writers</th><td>Split a big task, merge the parts, test again</td><td>it beats one agent for a fair price</td></tr>
+<tr><th>5. Shared service</th><td>A queue, user accounts and stronger isolation</td><td>the pilot teams keep using it</td></tr></tbody></table></div>
+<h3>The vision</h3>@@VISION@@
+<p>Today, trust in AI code depends on how carefully someone reads it. We want it to depend on evidence. <b>Anyone should be able to ask for a change, any AI should be able to do it, and nobody should have to take its word that it is finished.</b></p>
+<p>Three things stay the same however large it grows: the model proposes and the harness decides, every step leaves proof, and a person has the last word.</p></section>
+
+<section id="words"><h2>Words and questions</h2>
+<dl><dt>Token</dt><dd>A piece of text, often a part of a word. AI companies count and charge by it.</dd><dt>Repository</dt><dd>A project folder whose history is kept by Git.</dd><dt>Test</dt><dd>A small program that checks whether another program behaves correctly.</dd><dt>Checkpoint</dt><dd>A saved state of the code that you can return to.</dd><dt>Prompt injection</dt><dd>A text hidden in a file that tries to give the agent orders. Everdawn's gate and sandbox apply even if the agent believes it.</dd><dt>Pull request</dt><dd>A proposed change on GitHub that others can read before it is accepted.</dd></dl>
+<h3 style="margin-top:48px">Questions people ask</h3>
+<dl><dt>Why not use Claude Code or Codex directly?</dt><dd>You can, and for many tasks you should. Everdawn adds rules that are the same for every model, a check by fresh agents, a sealed record, and the freedom to switch.</dd><dt>Is my code sent to an AI company?</dt><dd>The parts the model needs to read are sent to the provider you choose. The commands an agent runs have no internet. A model on your own computer would keep everything local; we haven't tested that yet.</dd><dt>Does it work only for JavaScript?</dt><dd>No. It works on Git projects in any language, if the tests can run in the sandbox.</dd><dt>Can it break my project?</dt><dd>It works on a private copy. Your project changes only when you apply the result.</dd></dl>
+<p style="margin-top:56px;color:var(--soft)">State of 25 December 2026. Numbers come from Everdawn's own notes and tests; public sources are linked where they are used.</p></section>
+</main></div>
+<script>
+// A real SHA-256 chain, as in Everdawn's log.
+const start=@@TEXTS@@,sealed=@@HASHES@@,inputs=[...document.querySelectorAll('#chain input')],zero='0'.repeat(64);
+const hash=async t=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+let turn=0;
+async function check(){const me=++turn;let bad=-1;const now=[];for(let i=0;i<inputs.length;i++){now[i]=await hash((i?sealed[i-1]:zero)+inputs[i].value);if(now[i]!==sealed[i]&&bad<0)bad=i}
+ if(me!==turn)return;inputs.forEach((e,i)=>{const c=e.closest('.link');c.classList.toggle('broken',bad>=0&&i>=bad);c.querySelector('.is').textContent=now[i].slice(0,10)});
+ document.getElementById('verdict').textContent=bad<0?'Log intact: all 4 fingerprints match.':`Detected: entry ${bad+1} no longer matches its fingerprint. Nothing from there on can be trusted.`}
+const quiet=()=>check().catch(()=>{document.getElementById('verdict').textContent='This browser can’t calculate fingerprints on this page.'});
+inputs.forEach(e=>e.addEventListener('input',quiet));document.getElementById('reset').addEventListener('click',()=>{inputs.forEach((e,i)=>e.value=start[i]);quiet()});
+</script></body></html>

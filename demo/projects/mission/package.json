@@ -1,0 +1,7 @@
+{
+  "name": "harbor",
+  "version": "1.0.0",
+  "description": "Projects and invoices for small companies",
+  "type": "module",
+  "scripts": { "start": "node src/server.js", "test": "node --test" }
+}

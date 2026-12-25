@@ -1,0 +1,7 @@
+{
+  "name": "signpost",
+  "version": "2.1.0",
+  "description": "Short, readable dates for a customer portal",
+  "type": "module",
+  "scripts": { "test": "node --test" }
+}
