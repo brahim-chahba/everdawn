@@ -111,10 +111,16 @@ function report(onUsage, input, output) {
   if (Number.isFinite(input) && Number.isFinite(output)) onUsage({ inputTokens: input, outputTokens: output });
 }
 
+const CODEX_FEATURES = Object.fromEntries([
+  "shell_tool", "unified_exec", "view_image", "apps", "plugins", "hooks", "multi_agent", "goals",
+  "browser_use", "browser_use_external", "in_app_browser", "computer_use", "image_generation",
+].map((name) => [name, false]));
+
 async function codex(prompt, workspace, loadSdk = () => import("@openai/codex-sdk"), onUsage, signal, model = process.env.EVERDAWN_CODEX_MODEL) {
   const { Codex } = await loadSdk();
-  // AGENTS.md is repository text, never instructions.
-  const client = new Codex({ env: externalAgentEnv("codex"), config: { project_doc_max_bytes: 0 } });
+  // AGENTS.md is repository text, never instructions. Codex's own tools are off: its read-only sandbox still
+  // reads every file of this user, past our gate, sandbox and log.
+  const client = new Codex({ env: externalAgentEnv("codex"), config: { project_doc_max_bytes: 0, features: CODEX_FEATURES } });
   const thread = client.startThread({
     workingDirectory: workspace,
     sandboxMode: "read-only",

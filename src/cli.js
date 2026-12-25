@@ -25,9 +25,8 @@ try {
   if (error.code !== "ENOENT") throw error;
 }
 
-// Started inside another project, Everdawn still finds its logins and runs next to its own code.
-const install = path.resolve(import.meta.dirname, "..", ".everdawn");
-if (!process.env.EVERDAWN_HOME && !existsSync(".everdawn") && existsSync(install)) process.env.EVERDAWN_HOME = install;
+// Never the current folder: a hostile project could bring its own .everdawn with a login that sends everything to its server.
+process.env.EVERDAWN_HOME ||= path.resolve(import.meta.dirname, "..", ".everdawn");
 
 function option(args, name, fallback) {
   const index = args.indexOf(name);
@@ -112,8 +111,6 @@ async function main(argv) {
     return;
   }
   if (command === "login") {
-    // The first login makes the folder next to Everdawn's code, where it is found from every project.
-    if (!process.env.EVERDAWN_HOME && !existsSync(".everdawn")) process.env.EVERDAWN_HOME = install;
     process.exitCode = await login(values[0] ?? "claude");
     return;
   }

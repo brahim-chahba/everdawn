@@ -10,14 +10,15 @@ export function homeDirectory() {
   return path.resolve(process.env.EVERDAWN_HOME ?? ".everdawn");
 }
 
-export function execute(command, args, options = {}) {
+// `maxOutput` cuts what is kept of each stream, for commands that are not trusted; the rest is read and dropped.
+export function execute(command, args, { maxOutput = Infinity, ...options } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { encoding: "utf8", ...options });
     let stdout = "";
     let stderr = "";
     let status = "";
-    child.stdout?.on("data", (chunk) => { stdout += chunk; });
-    child.stderr?.on("data", (chunk) => { stderr += chunk; });
+    child.stdout?.on("data", (chunk) => { if (stdout.length < maxOutput) stdout += chunk; });
+    child.stderr?.on("data", (chunk) => { if (stderr.length < maxOutput) stderr += chunk; });
     child.stdio[3]?.on("data", (chunk) => { status += chunk; });
     child.on("error", reject);
     child.on("close", (code, signal) => resolve({ code, signal, stdout, stderr, status }));
