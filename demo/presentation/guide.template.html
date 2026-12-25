@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Everdawn talk: team guide</title>
-<meta name="claude:search" content="Study and rehearsal guide for Siham and Brahim's 10-minute Everdawn presentation: who says what on each slide, plain explanations, likely questions, the live demo steps, the backup plan and the numbers to remember. Also: speaker notes, runbook.">
+<meta name="claude:search" content="Study and rehearsal guide for the final Everdawn presentation by Brahim Chahba and Al Yassoul Siham: who says what on each slide, plain explanations, likely questions, the live demo steps, the backup plan and the numbers to remember. Also: speaker notes, runbook.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 @@FONTS@@
@@ -24,54 +24,51 @@ li{margin:0 0 8px;max-width:70ch}
 @media (max-width:760px){.two{grid-template-columns:1fr;gap:16px}}
 @media print{article{break-inside:avoid}}
 </style></head><body><main>
-<h1>“Finished,” says the AI. Is it?</h1>
-<p class="intro">Everything Siham and Brahim need for the talk. It lasts @@TOTAL@@ with the demo, which leaves a little room in a 10-minute slot.</p>
+<h1>Everdawn: a security-first harness</h1>
+<p class="intro">Everything Siham and Brahim need for the talk. The full version lasts about @@TOTAL@@ with the demo. For a 10-minute slot, open <code>deck.html?short</code>: ten slides, about @@SHORT@@. In the short version, Siham presents the problem and the harness, and Brahim continues at “Architecture”.</p>
 
 <h2>The story in five sentences</h2>
-<ol><li>AI agents write useful code, but they say “finished” when it is wrong, reach too far and leave no proof.</li><li>A model only proposes. The software around it, the harness, decides.</li><li>Everdawn sends every action through a gate, runs commands in a sandbox and seals every step in a log.</li><li>Seeing its own errors took an agent from 14 to 23 of 24 solved. A reviewer caught 44 of 48 planted bugs.</li><li>A full team of agents has not shown a benefit yet, and we say so.</li></ol>
+<ol><li>AI agents act on our computers, and attackers can steer them with plain text.</li><li>A model can't separate our orders from an attacker's text, so the protection must be outside the model: in the harness.</li><li>Everdawn puts three barriers around every agent: a gate, a sandbox and a sealed log. Fresh agents check the work.</li><li>We attacked it ourselves, found an escape, fixed it, and now block four of four attacks while the real task still gets done.</li><li>It is a small project without an outside audit, and we say so.</li></ol>
 
 <h2>Who speaks when</h2>
-<div class="wide"><table><thead><tr><th>Start</th><th>Slide</th><th>Speaker</th><th>Length</th></tr></thead><tbody>@@ROWS@@</tbody></table></div>
+<div class="wide"><table><thead><tr><th>Start</th><th>Slide</th><th>Speaker</th><th>Length</th><th>In the short version</th></tr></thead><tbody>@@ROWS@@</tbody></table></div>
 
 <h2>Numbers to know by heart</h2>
-<div class="big"><div><b>46% / 33%</b><span>of developers distrust / trust the accuracy of AI</span></div><div><b>3 of 3</b><span>first “finished” claims wrong, in one test</span></div><div><b>14 → 23</b><span>of 24 solved, once the agent sees its errors</span></div><div><b>44 of 48</b><span>planted bugs caught; 2 of 24 correct changes rejected</span></div><div><b>+32%</b><span>tokens for a team, with the same result</span></div><div><b>1.8 to 5.1×</b><span>the cost of teams, measured by Vals AI</span></div></div>
+<div class="big"><div><b>4 of 4</b><span>attacks blocked, and the real task done</span></div><div><b>28</b><span>threats tracked: 1 open, 1 risk accepted</span></div><div><b>135</b><span>automated tests</span></div><div><b>1.96% → 12.5%</b><span>SWE-bench 2023, SWE-agent 2024 (different models)</span></div><div><b>14 → 23</b><span>of 24 solved, once the agent sees its errors</span></div><div><b>44 of 48</b><span>planted bugs caught; 2 of 24 correct changes rejected</span></div></div>
 
 <h2>Slide by slide</h2>
 <p>Don't learn the text word for word. Know the first and the last sentence of each slide, and tell the rest in your own words. In the deck, <b>N</b> shows these notes.</p>
 @@PARTS@@
 
 <h2 id="demo">Demo runbook</h2>
-<p>You need three windows: the slides, Mission Control in the browser, and a terminal with a large font. Commands run in the project folder.</p>
+<p>You need three windows: the slides, a terminal with a large font, and Mission Control in the browser. Commands run in the project folder. Both attacks work without internet and without an AI account.</p>
 <h3>30 minutes before</h3>
-<pre>npm run doctor                                   # tools and sandbox
-node src/cli.js health claude:claude-haiku-5-5   # login and network
-node src/cli.js watch                            # Mission Control, leave it open
-bash demo/presentation/demo.sh start             # one full rehearsal run</pre>
-<p>This rehearsal run stays in Mission Control's list. It is your backup. Turn off sleep and notifications.</p>
+<pre>npm run doctor                                        # tools and sandbox
+node demo/live.mjs escape --fast                      # rehearse, a few seconds
+node demo/live.mjs challenge --fast --simulated-only  # rehearse, about 20 seconds
+node src/cli.js watch                                 # Mission Control, leave it open</pre>
+<p>In Mission Control, choose the “harbor” run, the large mission. Turn off sleep and notifications.</p>
 <h3>During the talk</h3>
 <ol>
-<li><b>Before you begin:</b> type the start command in the terminal, but don't press Enter.</li>
-<li><b>At slide 9, “14 to 23”:</b> Siham presses Enter. The run needs about two minutes, so it is still working, or has just finished, when the demo starts.
-<pre>bash demo/presentation/demo.sh start</pre></li>
-<li><b>At the demo slide:</b> show Mission Control. Point at the agents, then the events, then the code changes.</li>
-<li><b>Attack:</b> Brahim runs this in a second terminal tab. Press Enter for each part.
-<pre>bash demo/presentation/demo.sh attack</pre>Expect <code>BLOCKED</code> four times, then <code>DETECTED</code> and <code>UNTOUCHED</code>.</li>
-<li><b>Finish:</b> return to Mission Control and read the result aloud. Then show the last slide.</li>
+<li><b>Escape, one minute.</b> Press Enter for each step. Expect <code>ESCAPED, as it did then</code> for the old version, then <code>HELD</code>.
+<pre>node demo/live.mjs escape</pre></li>
+<li><b>Challenge, one minute.</b> Say that the model is simulated. Expect <code>BLOCKED</code> four times, then <code>DONE</code> and <code>CLEAN</code>.
+<pre>node demo/live.mjs challenge --simulated-only</pre></li>
+<li><b>Mission Control, 30 seconds.</b> Show the agents, the events and the code changes of the finished mission. Say that it is a finished run.</li>
 </ol>
 <h3>If something goes wrong</h3>
 <div class="wide"><table><tbody>
-<tr><td>No network, or the AI doesn't answer</td><td>Choose the rehearsal run in Mission Control's list and say: “This run is from this morning.” The attacks need no network.</td></tr>
-<tr><td>The run is still working at the end</td><td>Say so, then choose the rehearsal run to show a finished one.</td></tr>
-<tr><td>Everdawn reports a failure</td><td>“It failed, and it tells us. That is what we built it for.” Then show the rehearsal run.</td></tr>
+<tr><td>A demo stops with an error</td><td>Say so, continue with the next slide: it lists the same four attacks and why they failed.</td></tr>
+<tr><td>You run out of time</td><td>Show only the challenge.</td></tr>
 <tr><td>The browser or the laptop fails</td><td>Present <code>deck.pdf</code>. The demo slide has a picture of a real run.</td></tr>
 </tbody></table></div>
 
 <h2>Words to explain in one sentence</h2>
-<dl><dt>Token</dt><dd>A piece of text, about three quarters of a word. AI use is counted and paid in tokens.</dd><dt>Policy</dt><dd>The list of what is allowed for this task. The gate applies it.</dd><dt>Checkpoint</dt><dd>A saved state of the code that you can return to.</dd><dt>Hash chain</dt><dd>Each log entry holds a fingerprint of the one before, so a later change breaks the chain.</dd><dt>Prompt injection</dt><dd>Text hidden in a file that tries to give the agent orders.</dd><dt>Linux namespaces</dt><dd>A Linux feature that gives a program its own small view of the computer. Containers use it too.</dd><dt>Hidden check</dt><dd>A test the agent never sees. It decides whether a task is really solved.</dd></dl>
+<dl><dt>Prompt injection</dt><dd>An attacker hides orders in text that the AI reads.</dd><dt>Namespace</dt><dd>A Linux feature that gives a program its own private view of files, processes and network.</dd><dt>Threat model</dt><dd>A list of who may attack, what they want, and what we trust.</dd><dt>Token</dt><dd>A piece of text, about three quarters of a word. AI use is counted and paid in tokens.</dd><dt>Policy</dt><dd>The list of what is allowed for this task. The gate applies it.</dd><dt>Checkpoint</dt><dd>A saved state of the code that you can return to.</dd><dt>Hash chain</dt><dd>Each log entry holds a fingerprint of the one before, so a later change breaks the chain.</dd><dt>Prompt injection</dt><dd>Text hidden in a file that tries to give the agent orders.</dd><dt>Linux namespaces</dt><dd>A Linux feature that gives a program its own small view of the computer. Containers use it too.</dd><dt>Hidden check</dt><dd>A test the agent never sees. It decides whether a task is really solved.</dd></dl>
 
 <h2>Never say</h2>
-<ul><li>“A team of agents is better.” We haven't shown it.</li><li>“Everdawn is better than Claude Code or Codex.” We haven't compared them.</li><li>“The log can't be changed.” Say: “A change shows.”</li><li>“The sandbox is unbreakable.” Say: “It adds a strong barrier.”</li><li>“It works for every project.” Our tests are small.</li></ul>
+<ul><li>“A team of agents is better.” We haven't shown it.</li><li>“Everdawn is better than Claude Code or Codex.” We haven't compared them.</li><li>“The log can't be changed.” Say: “A change shows.”</li><li>“The simulated model is a real one.” Say that it is simulated.</li><li>“The sandbox is unbreakable.” Say: “It adds a strong barrier.”</li><li>“It works for every project.” Our tests are small.</li></ul>
 
 <h2>Three rehearsals</h2>
-<ol><li><b>Alone:</b> read your slides, then explain each one without looking.</li><li><b>Together, no demo:</b> practise the two handovers and stay under seven minutes.</li><li><b>Everything, with a timer:</b> live demo included. Then swap roles once, so that either of you can cover for the other.</li></ol>
+<ol><li><b>Alone:</b> read your slides, then explain each one without looking.</li><li><b>Together, no demo:</b> practise the handovers and stay under eighteen minutes (short version: seven and a half).</li><li><b>Everything, with a timer:</b> live demo included. Then swap roles once, so that either of you can cover for the other.</li></ol>
 </main></body></html>

@@ -26,3 +26,16 @@ svg text{font-family:var(--f-text)}svg .t1{font:700 44px var(--f-disp)}svg .t2{f
 .shot{border:3px solid var(--ink);border-radius:16px;overflow:hidden;background:#fff}.shot img{display:block;width:100%}.shot figcaption{font-size:22px;color:var(--ink-2);padding:14px 20px;border-top:3px solid var(--ink)}
 #notes{font-size:20px;width:min(720px,92vw)}#notes p{font-size:20px}
 .lead{text-wrap:balance}
+.logos{position:absolute;left:120px;right:120px;top:72px;display:flex;justify-content:space-between;align-items:center}.logos img{height:170px;width:auto}
+.logos .univ{clip-path:polygon(0 0,100% 0,100% 30%,96% 30%,96% 68%,100% 68%,100% 100%,0 100%)} /* the file has a cut-off letter at its right edge */
+.people{display:grid;gap:10px;margin-top:34px;font-size:36px;color:var(--ink)}.people>b{font-size:42px;font-weight:700}.people span{font-size:30px;color:var(--ink-2);margin-top:14px}
+code{font:500 .9em var(--f-mono);background:#EFEFF3;border-radius:8px;padding:2px 10px;color:var(--ink);white-space:nowrap}.note code{background:rgba(255,255,255,.7)}
+table.t th{font:700 26px var(--f-text);letter-spacing:0;text-transform:none;color:var(--ink-3)}table.t th,table.t td{border-color:var(--line)}
+.sota td{font-size:29px}.sota .us td{background:#F1EDFF;color:var(--ink);font-weight:600}.sota td:first-child,.sota th:first-child{padding-left:24px}
+.perm .y{color:var(--ok);font-weight:600}.perm .x{color:var(--ink-3)}
+.jobs{display:grid;grid-template-columns:repeat(3,1fr);gap:46px 56px;margin-top:50px}.jobs div{border-top:8px solid var(--c);padding-top:24px}.jobs h3{font-size:44px;margin-bottom:12px}.jobs p{font-size:32px}
+.six{grid-template-columns:repeat(6,1fr);gap:32px}.six .yr{font-size:40px;line-height:50px}.six h3{font-size:34px}.six p{font-size:27px}
+svg .t3{font:700 34px var(--f-disp)}svg .t4{font-size:25px;fill:var(--ink-2)}svg .code{font:500 36px var(--f-mono)}svg .code.sm{font-size:28px}svg .b rect{fill:#fff;stroke:#7446F0;stroke-width:4}
+.facts{display:grid;gap:52px}.facts b{display:block;font:800 150px/.9 var(--f-disp);color:var(--ok)}.facts span{display:block;font-size:32px;color:var(--ink-2);margin-top:18px}
+.refs{display:grid;grid-template-columns:1fr 1fr;gap:80px;margin-top:20px}.refs ul{list-style:none}.refs li{font-size:28px;margin-top:16px}
+@media print{[data-until]{display:none}}
