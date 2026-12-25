@@ -29,6 +29,16 @@ To show it on GitHub with a real issue and a real pull request: `node demo/live.
 | issue | complete cycle without a person | 3 minutes, 207,000 tokens, hidden exam 7 of 7 |
 | mission | planning, parallel writers, merging, checks, repair | 16 minutes, 1.9 million tokens, hidden exam from 4 to 25 of 25. One of 6 parts failed on unusable model replies, and the lead writer finished it. An earlier run stopped unaccepted at a token budget we had set too low |
 
+## Compared with Claude Code and Devin
+
+| Ability | Other tools | Everdawn now |
+|---|---|---|
+| Several agents writing at the same time | Claude Code: agent teams, still experimental. Devin: many sessions in parallel | Built: 2 to 4 writers with `--parallel`. Not measured yet |
+| Splitting work and merging it | Claude Code: a shared task list | Built: a planner splits the work by files, Everdawn merges the parts, a lead writer joins them |
+| Issue in, pull request out | Devin: takes Linear and Jira tickets and answers with pull requests | Built for GitHub issues. No Linear or Jira, and a person starts each one |
+
+Sources: [Claude Code agent teams](https://code.claude.com/docs/en/agent-teams), Devin with [Linear](https://docs.devin.ai/integrations/linear) and [Jira](https://docs.devin.ai/integrations/jira).
+
 The rest of this guide is for the first demo, `demo/demo.mjs`, which also works offline.
 
 ## Before you start

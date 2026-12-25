@@ -90,6 +90,7 @@ dict(label="State of the art", who="Siham", time="0:45", html=f'''
  say="Where is the field? In 2022, ReAct taught models to think, act and look. In 2024, SWE-agent showed that better tools around the model give better code. Now we have teams of agents. But in October, Vals AI tested teams on fifty apps. They cost up to five times more, and were clearly better in only one of four comparisons. So we didn't ask “how many agents?” We asked “who checks them?” Brahim?",
  know="Position us honestly: big products are ahead of us in apps, integrations and experience. We now have parallel writers and pull requests too, but have not measured the parallel writers yet. Our focus is control and evidence. “Clearly better” on the slide means statistically significant.",
  ask=[("What is different from Claude Code or Codex?", "We can run them inside Everdawn. We add the same rules for every model, a check by a fresh agent, a record that shows tampering, and switching models in the middle of a task."),
+      ("Can it do what Claude Code teams and Devin do?", "Partly. Claude Code has agent teams with a shared task list, still experimental. Devin runs many sessions in parallel and turns Linear and Jira tickets into pull requests. Everdawn now has 2 to 4 parallel writers, splits and merges the work, and goes from a GitHub issue to a pull request. It has no Linear or Jira, and theirs are more mature."),
       ("Why didn't you compare with them?", "We haven't yet. It is our next measurement. We only compared Everdawn with itself.")]),
 
 dict(label="How Everdawn works", who="Brahim", time="0:55", html=f'''
@@ -110,7 +111,7 @@ dict(label="How Everdawn works", who="Brahim", time="0:55", html=f'''
 
 dict(label="The team", who="Brahim", time="0:40", html=f'''
   <div class="frame">
-    <h2 class="reveal">Four agents, but only one may write</h2>
+    <h2 class="reveal">Four agents, and normally only one may write</h2>
     <svg viewBox="0 0 1664 640" width="1664" height="640" aria-label="Planner to writer, then reviewer and tester check, and rejected work returns to the writer">{MARK.format("f", "#111")}{MARK.format("g", W)}
       <g data-step="1"><rect x="10" y="220" width="330" height="190" rx="26" fill="#F1EDFF"/><text x="175" y="300" class="t1" text-anchor="middle" fill="{P}">Planner</text><text x="175" y="354" class="t2" text-anchor="middle">reads, then plans</text></g>
       <g data-step="2"><path d="M352 315 H468" stroke="#111" stroke-width="5" marker-end="url(#ahf)"/><rect x="480" y="195" width="370" height="240" rx="26" fill="#FFE4DC" stroke="{W}" stroke-width="6"/><text x="665" y="300" class="t1" text-anchor="middle" fill="{W}">Writer</text><text x="665" y="354" class="t2" text-anchor="middle">the only one who can</text><text x="665" y="394" class="t2" text-anchor="middle">change the code</text></g>
@@ -121,7 +122,7 @@ dict(label="The team", who="Brahim", time="0:40", html=f'''
     </svg>
   </div>''',
  say="Inside that gate, four agents can work together. The planner reads and plans. The writer is the only one who can change the code. Then the reviewer checks it against every written rule, and the tester tries to break it. They start fresh: they never see the writer's excuses. If one of them says no, the work goes back, at most twice. After that, Everdawn reports failure honestly.",
- know="Your own test command runs before the two checkers. Reviewer and tester work at the same time, each on a throwaway copy, and both must accept. Having one writer avoids two agents overwriting each other. The price is that writing is not parallel yet.",
+ know="Your own test command runs before the two checkers. Reviewer and tester work at the same time, each on a throwaway copy, and both must accept. Having one writer avoids two agents overwriting each other. That is the normal case. For large tasks, --parallel gives 2 to 4 writers their own copies and merges the parts; we have not measured yet whether it pays.",
  ask=[("Can several agents write at once?", "Not yet. Splitting work between writers and merging it is on our list, after a pilot."),
       ("Why do the checkers not see the plan?", "So they don't inherit its mistakes. They see the task and the result, nothing else.")]),
 
@@ -202,5 +203,5 @@ dict(label="Closing", who="Both", time="0:15", html=f'''
   {cursor("Reviewer", R, 1680, 810, 5)}''',
  say="<b>Siham:</b> We started with one word: “Finished.” <b>Brahim:</b> Now you can check it. We're looking for one real project for a two-week pilot. Thank you. Your questions?",
  know="In the pilot we would measure three numbers: changes accepted without rework, wrong “finished” claims stopped, and cost per accepted change.",
- ask=[("What comes after the pilot?", "Everdawn takes an issue and opens a pull request with its evidence attached. Then several writers in parallel, if tests show that it pays.")]),
+ ask=[("What comes after the pilot?", "Issues, pull requests and parallel writers are built. Next we try them on real issues and measure whether parallel writing pays.")]),
 ]

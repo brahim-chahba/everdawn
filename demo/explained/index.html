@@ -40,7 +40,7 @@ dl{margin:0}dt{font-weight:700;font-size:19px;margin-top:20px}dd{margin:2px 0 0;
 <nav aria-label="Contents"><ol>
 <li><b>Start</b><a href="#short">In one minute</a></li><li><a href="#theory">Model, agent, harness</a></li><li><a href="#problem">The problem</a></li>
 <li><b>How it works</b><a href="#parts">The parts</a></li><li><a href="#example">One task, step by step</a></li><li><a href="#gate">The gate</a></li><li><a href="#sandbox">The sandbox</a></li><li><a href="#log">The sealed log</a></li><li><a href="#team">The team of agents</a></li><li><a href="#correct">Correcting itself</a></li><li><a href="#swap">Switching AI models</a></li>
-<li><b>In practice</b><a href="#built">How it is built</a></li><li><a href="#use">How to use it</a></li><li><a href="#value">Where it is worth it</a></li><li><a href="#results">What we measured</a></li><li><a href="#limits">Limits</a></li>
+<li><b>In practice</b><a href="#built">How it is built</a></li><li><a href="#use">How to use it</a></li><li><a href="#value">Where it is worth it</a></li><li><a href="#results">What we measured</a></li><li><a href="#others">Compared with others</a></li><li><a href="#limits">Limits</a></li>
 <li><b>Future</b><a href="#future">Now, next, ideal</a></li><li><a href="#words">Words and questions</a></li></ol></nav>
 <main>
 <header><h1>Everdawn, explained from zero</h1>
@@ -161,6 +161,14 @@ git -C .everdawn/runs/ID/workspace diff HEAD | git -C /path/to/your/project appl
 <tr><th>Is a full team better than one agent?</th><td>Both solved everything we compared.</td><td>Not shown. The team is optional.</td></tr></tbody></table></div>
 <p>Others see the same. <a href="https://www.vals.ai/research/multi-agent-vibe-code-bench">Vals AI</a> tested teams on 50 apps in October 2026: they cost 1.8 to 5.1 times as much and were clearly better in 1 of 4 comparisons.</p></section>
 
+<section id="others"><h2>Compared with Claude Code and Devin</h2>
+<p>These three abilities were missing in Everdawn. Now they are built, but the other tools have had them for longer and are more mature.</p>
+<div class="scroll"><table><thead><tr><th>Ability</th><th>Other tools</th><th>Everdawn now</th></tr></thead><tbody>
+<tr><th>Several agents writing at the same time</th><td>Claude Code: agent teams, still experimental. Devin: many sessions in parallel</td><td>Built: 2 to 4 writers with <code>--parallel</code>. Not measured yet</td></tr>
+<tr><th>Splitting work and merging it</th><td>Claude Code: a shared task list</td><td>Built: a planner splits the work by files, Everdawn merges the parts, a lead writer joins them</td></tr>
+<tr><th>Issue in, pull request out</th><td>Devin: takes Linear and Jira tickets and answers with pull requests</td><td>Built for GitHub issues. No Linear or Jira, and a person starts each one</td></tr>
+</tbody></table></div>
+<p style="color:var(--soft);font-size:16px">Sources, read on 25 December 2026: <a href="https://code.claude.com/docs/en/agent-teams">Claude Code, agent teams</a>; Devin, <a href="https://docs.devin.ai/integrations/linear">Linear</a> and <a href="https://docs.devin.ai/integrations/jira">Jira</a>.</p></section>
 <section id="limits"><h2>What it can't do yet</h2>
 <ul><li>We have compared Everdawn only with itself, not with other tools.</li><li>Our test projects are small. A real project has to confirm the results.</li><li>Several writers at once are new, and not measured yet.</li><li>It reads GitHub issues, but somebody has to start each one. It opens a pull request; merging stays with a person.</li><li>A checker can be wrong. A person should always make the last decision.</li></ul></section>
 
