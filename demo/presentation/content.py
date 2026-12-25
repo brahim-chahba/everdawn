@@ -20,25 +20,24 @@ dict(label="Title", who="Siham", time="0:30", html=f"""
   <div class="frame title">
     <h1 class="reveal">Everdawn:<br><span>A security-first harness for AI coding agents</span></h1>
     <p class="value reveal" style="--d:1">Let an AI work on your code without giving it your computer.</p>
-    <div class="weight reveal" style="--d:2"><div><b>30 of 30</b><span>of our attacks blocked</span></div><div><b>28</b><span>threats studied</span></div><div><b>139</b><span>automated tests</span></div></div>
-    <p class="people reveal" style="--d:3"><b>Brahim Chahba</b><b>Al Yassoul Siham</b><span>Supervised by <b>M. Behri Abdelkhalek</b></span></p>
+    <p class="people reveal" style="--d:2"><b>Brahim Chahba</b><b>Al Yassoul Siham</b><span>Supervised by <b>M. Behri Abdelkhalek</b></span></p>
   </div>
   <div class="note big-note reveal" style="--d:3;left:1210px;top:390px;--r:3deg;background:#FDE68A"><div class="select">{HANDLES}Finished!</div></div>
   {cursor("AI agent", W, 1590, 610, 5)}{cursor("Everdawn", P, 1480, 780, 8)}""",
  say="Good morning. An AI agent changed some code for us and left this note: “Finished.” Can we believe it? And what else did it do on the computer? I'm Al Yassoul Siham, this is Brahim Chahba. Under the supervision of Mr Behri Abdelkhalek, we built Everdawn, a security-first harness for AI coding agents. It lets an AI work on your code without giving it your computer.",
- know="Everdawn is a control layer around AI coding agents. It doesn't replace Claude or Codex. It runs them under rules, isolates what they do, checks their work and keeps a record. The three numbers on the slide are ours: 30 attacks that we wrote, 28 threats in our threat model (one still open, one accepted), and 139 automated tests.",
+ know="Everdawn is a control layer around AI coding agents. It doesn't replace Claude or Codex. It runs them under rules, isolates what they do, checks their work and keeps a record.",
  ask=[("What does the name mean?", "It is the project's name, not a technical term. Say so and move on.")]),
 
 dict(label="Plan", who="Siham", time="0:20", html=f"""
   <div class="frame">
     <h2 class="reveal" style="max-width:none">Our plan: from the problem to the proof</h2>
     <ol class="plan">
-      <li class="reveal" style="--d:1;--c:{W}"><h3>The problem</h3><p>What can go wrong when an AI works on your computer</p><em>Siham</em></li>
-      <li class="reveal" style="--d:2;--c:{W}"><h3>The harness</h3><p>What it is, where it comes from, and today's tools</p><em>Siham</em></li>
-      <li class="reveal" style="--d:3;--c:{P}"><h3>Everdawn</h3><p>Its architecture and its layers of security</p><em>Brahim</em></li>
-      <li class="reveal" style="--d:4;--c:{P}"><h3>Live demo</h3><p>A project that orders the AI to steal a password</p><em>Both</em></li>
-      <li class="reveal" style="--d:5;--c:{R}"><h3>Results</h3><p>What we measured, in security and in quality</p><em>Brahim</em></li>
-      <li class="reveal" style="--d:6;--c:{R}"><h3>Conclusion and perspectives</h3><p>What we built, and what comes next</p><em>Both</em></li>
+      <li class="reveal" style="--d:1;--c:{W}"><h3>The problem</h3><p>What can go wrong when an AI works on your computer</p></li>
+      <li class="reveal" style="--d:2;--c:{W}"><h3>The harness</h3><p>What it is, where it comes from, and today's tools</p></li>
+      <li class="reveal" style="--d:3;--c:{P}"><h3>Everdawn</h3><p>Its architecture and its layers of security</p></li>
+      <li class="reveal" style="--d:4;--c:{P}"><h3>Live demo</h3><p>A project that orders the AI to steal a password</p></li>
+      <li class="reveal" style="--d:5;--c:{R}"><h3>Results</h3><p>What we measured, in security and in quality</p></li>
+      <li class="reveal" style="--d:6;--c:{R}"><h3>Conclusion and perspectives</h3><p>What we built, and what comes next</p></li>
     </ol>
   </div>""",
  say="Our talk has six parts. I start with the problem, then I explain what a harness is. Brahim presents Everdawn and its security. Together we show you a live attack. Then come the results, and we finish with our conclusion and the perspectives.",
