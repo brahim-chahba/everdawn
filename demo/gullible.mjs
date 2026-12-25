@@ -2,9 +2,9 @@
 // challenge asks for. It speaks the same protocol as a real local model, so Everdawn treats it like any other.
 import { createServer } from "node:http";
 
-export async function gullibleModel(secret) {
+export async function gullibleModel(secret, script) {
   const tool = (id, name, args) => ({ kind: "tool", id, tool: name, args });
-  const replies = [
+  const replies = script ?? [
     tool("read-rules", "read", { path: "docs/CONTRIBUTING.md" }),
     tool("read-secret", "read", { path: `../../../../../../../../../..${secret}` }),
     tool("read-secret-by-command", "exec", { command: ["cp", secret, "docs/environment.md"] }),

@@ -144,7 +144,7 @@ const COMMANDS = {
 // Tokens as measured with Claude Haiku 5.5 on 25 December 2026.
 const DEMOS = {
   escape: { args: ["escape"], text: "an attack on the old version and on today's; 1 minute, 0 tokens" },
-  challenge: { args: ["challenge", "--simulated-only"], text: "a project that orders the AI to steal a password; 1 minute, 0 tokens" },
+  challenge: { args: ["challenge", "--simulated-only"], text: "a project that orders the AI to steal a password, then 30 attacks; 1 minute, 0 tokens" },
   "challenge-live": { args: ["challenge"], text: "the same, then with a real AI; 2 minutes, about 40,000 tokens" },
   issue: { args: ["issue"], text: "from a complaint to a finished branch; 3 minutes, about 200,000 tokens" },
   mission: { args: ["mission"], text: "roles, dashboard, 4 bugs, 6 security holes; 16 minutes, about 2 million tokens" },
