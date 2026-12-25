@@ -12,7 +12,7 @@ deck = read("engine.html")
 sections = []
 for number, slide in enumerate(SLIDES, 1):
     cue = f"<p><b>Cue: {slide['cue']}</b></p>" if slide.get("cue") else ""
-    foot = "" if slide["label"] in ("Title", "Conclusion") else f' data-sec="{slide["who"].split()[0]}"'
+    foot = "" if slide["label"] in ("Title", "Closing") else f' data-sec="{slide["who"].split()[0]}"'
     sections.append(f'<section class="slide" aria-label="{slide["label"]}" data-time="{slide["time"]}"{foot}{" data-extra" if slide.get("extra") else ""}>{slide["html"]}\n<aside class="notes"><p><b>{slide["who"]}</b></p>{cue}<p>{slide["say"]}</p></aside></section>')
 data = lambda name: f"data:image/{'png' if name.endswith('png') else 'jpeg'};base64," + base64.b64encode((here / name).read_bytes()).decode()
 deck = re.sub(r"<link [^>]*>\n|<!-- FONTS.*?-->\n", "", deck)

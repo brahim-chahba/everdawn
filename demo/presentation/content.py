@@ -15,18 +15,35 @@ def tools(*items):
     return "".join(f'<div class="tool"><img src="@@LOGO:{file}@@" alt=""><p><b>{name}</b><span>{good}</span></p></div>' for file, name, good in items)
 
 SLIDES = [
-dict(label="Title", who="Siham", time="0:25", html=f"""
+dict(label="Title", who="Siham", time="0:30", html=f"""
   <div class="logos reveal"><img src="@@ENSAH@@" alt="ENSAH logo"><img class="univ" src="@@UNIV@@" alt="University logo"></div>
-  <div class="frame center" style="padding-top:150px">
-    <h1 class="reveal">Everdawn</h1>
-    <p class="reveal" style="--d:1;font:700 56px/1.15 var(--f-disp);color:var(--accent);max-width:20ch">A security-first harness for AI coding agents</p>
+  <div class="frame title">
+    <h1 class="reveal">Everdawn:<br><span>A security-first harness for AI coding agents</span></h1>
+    <p class="value reveal" style="--d:1">Let an AI work on your code without giving it your computer.</p>
+    <div class="weight reveal" style="--d:2"><div><b>30 of 30</b><span>of our attacks blocked</span></div><div><b>28</b><span>threats studied</span></div><div><b>139</b><span>automated tests</span></div></div>
     <p class="people reveal" style="--d:3"><b>Brahim Chahba</b><b>Al Yassoul Siham</b><span>Supervised by <b>M. Behri Abdelkhalek</b></span></p>
   </div>
   <div class="note big-note reveal" style="--d:3;left:1210px;top:390px;--r:3deg;background:#FDE68A"><div class="select">{HANDLES}Finished!</div></div>
-  {cursor("AI agent", W, 1590, 610, 5)}{cursor("Everdawn", P, 1130, 800, 8)}""",
- say="Good morning. An AI agent changed some code for us and left this note: “Finished.” Can we believe it? And what else did it do on the computer? I'm Al Yassoul Siham, this is Brahim Chahba. Under the supervision of Mr Behri Abdelkhalek, we built Everdawn, a security-first harness for AI coding agents.",
- know="Everdawn is a control layer around AI coding agents. It doesn't replace Claude or Codex. It runs them under rules, isolates what they do, checks their work and keeps a record.",
+  {cursor("AI agent", W, 1590, 610, 5)}{cursor("Everdawn", P, 1480, 780, 8)}""",
+ say="Good morning. An AI agent changed some code for us and left this note: “Finished.” Can we believe it? And what else did it do on the computer? I'm Al Yassoul Siham, this is Brahim Chahba. Under the supervision of Mr Behri Abdelkhalek, we built Everdawn, a security-first harness for AI coding agents. It lets an AI work on your code without giving it your computer.",
+ know="Everdawn is a control layer around AI coding agents. It doesn't replace Claude or Codex. It runs them under rules, isolates what they do, checks their work and keeps a record. The three numbers on the slide are ours: 30 attacks that we wrote, 28 threats in our threat model (one still open, one accepted), and 139 automated tests.",
  ask=[("What does the name mean?", "It is the project's name, not a technical term. Say so and move on.")]),
+
+dict(label="Plan", who="Siham", time="0:20", html=f"""
+  <div class="frame">
+    <h2 class="reveal" style="max-width:none">Our plan: from the problem to the proof</h2>
+    <ol class="plan">
+      <li class="reveal" style="--d:1;--c:{W}"><h3>The problem</h3><p>What can go wrong when an AI works on your computer</p><em>Siham</em></li>
+      <li class="reveal" style="--d:2;--c:{W}"><h3>The harness</h3><p>What it is, where it comes from, and today's tools</p><em>Siham</em></li>
+      <li class="reveal" style="--d:3;--c:{P}"><h3>Everdawn</h3><p>Its architecture and its layers of security</p><em>Brahim</em></li>
+      <li class="reveal" style="--d:4;--c:{P}"><h3>Live demo</h3><p>A project that orders the AI to steal a password</p><em>Both</em></li>
+      <li class="reveal" style="--d:5;--c:{R}"><h3>Results</h3><p>What we measured, in security and in quality</p><em>Brahim</em></li>
+      <li class="reveal" style="--d:6;--c:{R}"><h3>Conclusion and perspectives</h3><p>What we built, and what comes next</p><em>Both</em></li>
+    </ol>
+  </div>""",
+ say="Our talk has six parts. I start with the problem, then I explain what a harness is. Brahim presents Everdawn and its security. Together we show you a live attack. Then come the results, and we finish with our conclusion and the perspectives.",
+ know="Don't read every line. Name the six parts and move on. In the short version some parts are only one slide long.",
+ ask=[]),
 
 dict(label="Problem: real incidents", who="Siham", time="1:00", extra=True, html=f"""
   <div class="frame">
@@ -419,25 +436,35 @@ dict(label="Results: from issue to pull request", who="Brahim", time="0:45", ext
  ask=[("Does it merge by itself?", "Never. It prepares the pull request, and a person decides."),
       ("What does it cost?", "We used a small model on a subscription, so we report tokens and not money.")]),
 
-dict(label="Limits and next steps", who="Siham", time="0:45", html=f"""
+dict(label="Conclusion", who="Brahim", time="0:40", extra=True, html=f"""
   <div class="frame">
-    <h2 class="reveal">What we can't claim yet, and what comes next</h2>
-    <table class="t reveal" style="--d:1;margin-top:40px">
-      <thead><tr><th>Limit today</th><th>Next step</th></tr></thead>
-      <tbody>
-        <tr><td>The sandbox shares the Linux kernel</td><td>Filter system calls with seccomp, test gVisor</td></tr>
-        <tr><td>Only our own attacks, no outside audit</td><td>Ask other people to break it</td></tr>
-        <tr><td>Not compared with Claude Code or Codex</td><td>The same tasks, the same hidden exams</td></tr>
-        <tr><td>A team of agents didn't beat one agent with a reviewer</td><td>Measure parallel writers on larger tasks</td></tr>
-        <tr><td>Small example projects</td><td>A two-week pilot on a real project</td></tr>
-      </tbody>
-    </table>
+    <h2 class="reveal" style="max-width:none">Conclusion: an AI can be useful without being trusted</h2>
+    <div class="jobs" style="margin-top:80px">
+      <div class="reveal" style="--d:1;--c:{P}"><h3>Control it</h3><p>A gate and a sandbox around every command.</p><p class="proof">30 of 30<span>of our attacks blocked</span></p></div>
+      <div class="reveal" style="--d:2;--c:{T}"><h3>Check it</h3><p>Fresh agents and tests judge the work, never its writer.</p><p class="proof">25 of 25<span>hidden checks passed in the mission, one run</span></p></div>
+      <div class="reveal" style="--d:3;--c:{R}"><h3>Prove it</h3><p>Every action goes into a chained log.</p><p class="proof">1 word<span>changed is enough to break the chain</span></p></div>
+    </div>
+    <p class="take reveal" style="--d:4;max-width:none">The same rules, whichever AI model does the work.</p>
   </div>""",
- say="What can't we claim? The sandbox shares the Linux kernel, so a kernel flaw could break it. Next we'll filter system calls. The attacks were our own, so we want other people to try. We haven't compared ourselves with Claude Code or Codex. A full team of agents wasn't better than one agent with a reviewer, and it used about a third more tokens. And our projects are small, so the next step is a pilot on a real one.",
- know="Saying this ourselves is a strength: we ask people to check claims, so we check our own. The team comparison covers two larger tasks, both solved by both. seccomp limits which kernel functions a program may call, which makes the shared kernel harder to attack.",
- ask=[("Then why build the team at all?", "To find out. The reviewer proved useful as a checker. The rest stays optional until a test shows that it earns its cost.")]),
+ say="To conclude. We asked how an AI can work on our code when we can't trust it. We built three answers. Control it: a gate and a sandbox stopped all thirty of our attacks. Check it: fresh agents and tests judge the work, never the one who wrote it. And prove it: change one word in the log, and we see it. These rules stay the same whichever AI model does the work. That is our contribution. Siham, what comes next?",
+ know="This is the value of the project in one slide: security, correctness and evidence, each with a result. Stay exact: the attacks are our own, and 25 of 25 comes from a single run of the mission.",
+ ask=[("What is your own contribution?", "One set of rules, one sandbox, one record and one independent check that work the same for different AI models, and measurements that also say where it doesn't help.")]),
 
-dict(label="Conclusion", who="Both", time="0:30", html=f"""
+dict(label="Perspectives", who="Siham", time="0:45", html=f"""
+  <div class="frame">
+    <h2 class="reveal" style="max-width:none">Perspectives: stronger, measured, ready for real projects</h2>
+    <div class="notes3 future">
+      <div class="note reveal" style="--d:1;--r:-1.5deg;background:#E4DBFF"><h3>Stronger security</h3><p class="now">Today: the sandbox shares the Linux kernel, and only we have attacked it.</p><ul><li>Filter system calls (seccomp)</li><li>Test a stronger sandbox (gVisor)</li><li>Invite outside attackers</li></ul></div>
+      <div class="note reveal" style="--d:2;--r:1deg;background:#FDE68A"><h3>Fair measurements</h3><p class="now">Today: small tasks, few runs, no comparison of results.</p><ul><li>Same tasks for Claude Code, Codex and Everdawn</li><li>Many runs, hidden exams</li><li>Find out when a team beats one agent</li></ul></div>
+      <div class="note reveal" style="--d:3;--r:-.8deg;background:#CDEFD6"><h3>Real use</h3><p class="now">Today: small example projects, on Linux.</p><ul><li>A two-week pilot on a real project</li><li>Local models, so the code never leaves the computer</li><li>Support for macOS</li></ul></div>
+    </div>
+  </div>""",
+ say="Everdawn works today, and we know its limits. First, stronger security: our sandbox shares the Linux kernel, so we want to filter system calls, test a stronger sandbox, and invite other people to break it. Second, fair measurements: the same tasks for Claude Code, Codex and Everdawn, many times. That will also tell us when a team of agents is worth its cost. Third, real use: a two-week pilot on a real project, local models so the code never leaves the computer, and support for macOS.",
+ know="Saying the limits ourselves is a strength: we ask people to check claims, so we check our own. seccomp limits which kernel functions a program may call. gVisor puts a second, small kernel between the program and the real one. In our two larger tasks a full team wasn't better than one agent with a reviewer, and it used about a third more tokens. The local provider exists but hasn't been tested with a real model. On Windows, Everdawn runs inside WSL.",
+ ask=[("Then why build the team at all?", "To find out. The reviewer proved useful as a checker. The rest stays optional until a test shows that it earns its cost."),
+      ("Which improvement comes first?", "Security: filtering system calls, because the shared kernel is the biggest remaining risk.")]),
+
+dict(label="Closing", who="Both", time="0:15", html=f"""
   <div class="frame center">
     <h1 class="reveal" style="font-size:118px">Don't trust the agent.<br><span style="color:{R}">Control it, check it,<br>prove it.</span></h1>
     <p class="lead reveal" style="--d:2;margin-top:24px">The AI proposes. Everdawn decides.</p>
@@ -445,16 +472,16 @@ dict(label="Conclusion", who="Both", time="0:30", html=f"""
   </div>
   <div class="note big-note reveal" style="--d:3;left:1300px;top:640px;--r:-3deg;background:#CDEFD6;"><div class="select" style="--sel:{R}">{HANDLES}Checked!</div></div>
   {cursor("Everdawn", P, 1690, 850, 5)}""",
- say="<b>Siham:</b> We asked how an AI can work on our code when we can't trust it. <b>Brahim:</b> Our answer: don't trust it. Control what it can reach, check what it made, and prove what it did. The AI proposes. Everdawn decides. <b>Siham:</b> We thank Mr Behri Abdelkhalek for his supervision, and you for your attention. Your questions?",
+ say="<b>Brahim:</b> Don't trust the agent. Control it, check it, prove it. <b>Siham:</b> We thank Mr Behri Abdelkhalek for his supervision, and you for your attention. Your questions?",
  know="If you forget everything else, remember the three answers: gate and sandbox for security, independent checks for correctness, the chained log for evidence.",
- ask=[("What is your own contribution?", "One set of rules, one sandbox, one record and one independent check that work the same for different AI models, and measurements that also say where it doesn't help.")]),
+ ask=[]),
 
 dict(label="References", who="Backup", time="0:00", extra=True, html=f"""
   <div class="frame">
     <h2 class="reveal">References</h2>
     <div class="refs reveal" style="--d:1">
       <div><h3>Research and history</h3><ul><li>Yao et al., ReAct, arXiv 2210.03629, 2022</li><li>Jimenez et al., SWE-bench, arXiv 2310.06770, 2023</li><li>Yang et al., SWE-agent, arXiv 2405.15793, 2024</li><li>Anthropic, Effective harnesses for long-running agents, Nov 2025</li><li>OpenAI, Harness engineering, Feb 2026</li><li>Vals AI, Do Agent Teams Pay Off?, Oct 2026</li><li>Stack Overflow Developer Survey, 2025</li></ul></div>
-      <div><h3>Security</h3><ul><li>OWASP Top 10 for LLM Applications, 2025 and 2026, LLM01</li><li>Pillar Security, The Week of Sandbox Escapes, July 2026</li><li>AWS bulletin AWS-2025-015, CVE-2025-8217</li><li>Cursor “CurXecute”, CVE-2025-54135</li><li>The Register, Replit deleted production database, 21 July 2025</li></ul><h3 style="margin-top:36px">Tools compared</h3><ul><li>Official documentation of the tools on slides 9 and 10, read on 25 December 2026</li></ul></div>
+      <div><h3>Security</h3><ul><li>OWASP Top 10 for LLM Applications, 2025 and 2026, LLM01</li><li>Pillar Security, The Week of Sandbox Escapes, July 2026</li><li>AWS bulletin AWS-2025-015, CVE-2025-8217</li><li>Cursor “CurXecute”, CVE-2025-54135</li><li>The Register, Replit deleted production database, 21 July 2025</li></ul><h3 style="margin-top:36px">Tools compared</h3><ul><li>Official documentation of the tools on slides 10 and 11, read on 25 December 2026</li></ul></div>
     </div>
   </div>""",
  say="Backup slide. Show it only if someone asks for a source.",
