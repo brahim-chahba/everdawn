@@ -1,7 +1,12 @@
+import { EventEmitter } from "node:events";
+import { existsSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import test from "node:test";
-import { assertProvider, callProvider, parseProvider } from "../src/providers.js";
+import { assertProvider, callProvider, login, parseProvider } from "../src/providers.js";
 import { contextBudget } from "../src/context.js";
 import { classifyProviderFailure } from "../src/provider-health.js";
 
@@ -288,4 +293,21 @@ test("groq adapter asks for JSON from the chosen model", async () => {
 test("Claude reaching for a tool of its own counts as an unusable reply, which is asked again", async () => {
   async function* query() { yield { type: "result", subtype: "error_max_turns", is_error: true }; }
   await assert.rejects(callProvider("claude", "x", "/tmp", async () => ({ query })), (error) => classifyProviderFailure(error) === "invalid-response");
+});
+
+test("login runs the official program in Everdawn's own folder, without the owner's keys", async (t) => {
+  const home = await mkdtemp(path.join(tmpdir(), "everdawn-login-"));
+  const before = { EVERDAWN_HOME: process.env.EVERDAWN_HOME, SOME_API_KEY: process.env.SOME_API_KEY };
+  t.after(async () => { for (const [key, value] of Object.entries(before)) if (value === undefined) delete process.env[key]; else process.env[key] = value; await rm(home, { recursive: true }); });
+  Object.assign(process.env, { EVERDAWN_HOME: home, SOME_API_KEY: "secret" });
+  const calls = [];
+  const run = (program, args, { env }) => { calls.push({ program: path.basename(program), args, env }); const child = new EventEmitter(); setImmediate(() => child.emit("close", 0)); return child; };
+  assert.equal(await login("claude:claude-haiku-5-5", run), 0);
+  assert.equal(await login("codex", run), 0);
+  assert.deepEqual(calls.map(({ program, args }) => [program, ...args]), [["claude", "auth", "login"], ["codex", "login"]]);
+  assert.equal(calls[0].env.CLAUDE_CONFIG_DIR, path.join(home, "auth", "claude"));
+  assert.equal(calls[1].env.CODEX_HOME, path.join(home, "auth", "codex"));
+  assert.ok(existsSync(path.join(home, "auth", "codex")));
+  assert.equal(calls[0].env.SOME_API_KEY, undefined);
+  await assert.rejects(login("groq", run), /environment variables/);
 });

@@ -13,6 +13,7 @@ Run `everdawn` in a git project, then type a request or a command. Tab completes
 | `/ask <question>` | Ask about the project; nothing is changed |
 | `/mode [solo\|review\|team\|parallel]` | How many agents work, and who checks |
 | `/model [provider:model]` | Which AI does the work |
+| `/login [claude\|codex]` | Sign in to that AI |
 | `/tests [command]` | The command that must pass, for example `npm test` |
 | `/issue <address, number or file>` | Solve an issue and prepare a branch |
 | `/diff` | What changed so far |
@@ -44,6 +45,7 @@ Ctrl+C stops the agents; twice leaves.
 | `eval review --provider … --max-tokens N` | Test whether a model catches known bugs as reviewer |
 | `tool <id> <tool> '<json>' [--approve-network] [--approve action,…]` | One manual, human-approved tool call |
 | `status`, `history`, `switch`, `rollback`, `runs` | Inspect and control runs |
+| `login [claude\|codex]` | Sign in; Claude if you name none |
 | `health <provider>` | Live provider check |
 | `extension digest <dir>`, `extension add <id> <dir>` | Pin and register an extension |
 | `memory list`, `memory add <text> [--global]`, `memory rm <note-id> [--global]` | See and manage memory (current repo, or `--repo path`) |

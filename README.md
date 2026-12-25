@@ -43,15 +43,12 @@ npm link           # makes the command `everdawn` available
 
 ### 2. Log in to an AI
 
-Everdawn keeps its login apart from your normal settings. For Claude:
-
 ```bash
-mkdir -p .everdawn/auth/claude
-CLAUDE_CONFIG_DIR="$PWD/.everdawn/auth/claude" npx claude auth login
-everdawn health claude:claude-haiku-5-5
+everdawn login                               # Claude; for Codex: everdawn login codex
+everdawn health claude:claude-haiku-5-5      # "ok": true means it works
 ```
 
-Codex, Groq, other services and local models: [configuration](docs/configuration.md#log-in).
+Everdawn keeps this login apart from your normal settings. Groq, other services and local models: [configuration](docs/configuration.md#log-in).
 
 ### 3. Use it
 
@@ -85,6 +82,7 @@ Agents work on a private copy. Your project changes only when you say `/apply`, 
 | Work on a GitHub repository | `/open owner/name` |
 | Start a new project | `/create my-app` |
 | Solve an issue | `/issue 12`, then `/branch` or `/pr` |
+| Use another AI | `/model codex`, and `/login` if needed |
 | Watch the agents in the browser | `/watch` |
 | Throw everything away | `/undo` |
 
@@ -196,7 +194,7 @@ Everdawn is free. You pay your AI provider, or use your subscription. `everdawn 
 
 ## Roadmap
 
-- [ ] **Easy to install:** `npm install -g everdawn` and a guided first login
+- [ ] **Easy to install:** `npm install -g everdawn` without cloning
 - [ ] **Proven pull requests:** repeated runs on real GitHub repositories
 - [ ] **Fair comparison:** the same tasks for Everdawn, Claude Code and Codex, many runs each
 - [ ] **Stronger sandbox:** filter system calls, test gVisor, invite outside attackers

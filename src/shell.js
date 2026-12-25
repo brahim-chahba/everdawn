@@ -6,7 +6,7 @@ import { runAgent } from "./agent.js";
 import { deliver } from "./deliver.js";
 import { createProject, detectTests, issueTask, loadIssue, openProject } from "./issue.js";
 import { withLock } from "./lock.js";
-import { assertProvider } from "./providers.js";
+import { assertProvider, login, parseProvider } from "./providers.js";
 import { roleLogs } from "./roles.js";
 import { c, clean, sunrise, wrap } from "./screen.js";
 import { ToolRunner } from "./tools.js";
@@ -126,6 +126,7 @@ const COMMANDS = {
   ask: ["<question>", "ask about the project; nothing is changed"],
   mode: ["[solo|review|team|parallel]", "how many agents work, and who checks"],
   model: ["[provider:model]", "which AI does the work"],
+  login: ["[claude|codex]", "sign in to that AI"],
   tests: ["[command]", "the command that must pass, for example npm test"],
   issue: ["<address, number or file>", "solve an issue and prepare a branch"],
   diff: ["", "what changed so far"],
@@ -317,11 +318,11 @@ export async function startShell(directory) {
         if (text) throw new Error(`There is no demo called ${text}`);
         return;
       }
-      const ignore = () => {}; // Ctrl+C is for the demo, not for this program
-      process.on("SIGINT", ignore);
-      try {
-        await new Promise((resolve, reject) => spawn(process.execPath, [path.join(import.meta.dirname, "..", "demo", "live.mjs"), ...DEMOS[text].args, "--provider", settings.provider], { stdio: "inherit", env: { ...process.env, EVERDAWN_HOME: home } }).on("error", reject).on("close", resolve));
-      } finally { process.off("SIGINT", ignore); }
+      await foreground(() => new Promise((resolve, reject) => spawn(process.execPath, [path.join(import.meta.dirname, "..", "demo", "live.mjs"), ...DEMOS[text].args, "--provider", settings.provider], { stdio: "inherit", env: { ...process.env, EVERDAWN_HOME: home } }).on("error", reject).on("close", resolve)));
+    },
+    async login(text) {
+      const code = await foreground(() => login(text || parseProvider(settings.provider).name));
+      say(code === 0 ? c.good("  Signed in.") : c.warn("  Not signed in."));
     },
     async watch() {
       mission ??= await serveWatch({ home, port: 4173 }).catch((error) => { if (error.code === "EADDRINUSE") return serveWatch({ home, port: 0 }); throw error; });
@@ -374,7 +375,7 @@ export async function startShell(directory) {
       try {
         if (line === "/") actions.help();
         // Typed for the terminal; as a request it would cost tokens and do something else.
-        else if (/^(node\s+\S*cli\.js|everdawn)\s+(-|open|issue|run|create|deliver|watch|status|history|switch|rollback|runs|health|tool|eval|memory|extension)/.test(line)) throw new Error("That is a command for the terminal, not for this prompt. Leave with /exit and run it there, or use the commands here: type / for the list (/issue 1, then /pr)");
+        else if (/^(node\s+\S*cli\.js|everdawn)\s+(-|open|issue|run|create|deliver|watch|status|history|switch|rollback|runs|health|login|tool|eval|memory|extension)/.test(line)) throw new Error("That is a command for the terminal, not for this prompt. Leave with /exit and run it there, or use the commands here: type / for the list (/issue 1, then /pr)");
         else if (line.startsWith("/")) {
           const [, name, rest] = /^\/(\S+)\s*([^]*)$/.exec(line);
           if (!Object.hasOwn(actions, name)) {
@@ -394,6 +395,13 @@ export async function startShell(directory) {
     }
   } finally { mission?.server.close(); mission?.server.closeAllConnections(); }
   say(c.dim(run ? `\n  This session is kept: ${run.id}\n` : ""));
+}
+
+// Ctrl+C is for the program that has the terminal now, not for this one.
+async function foreground(work) {
+  const ignore = () => {};
+  process.on("SIGINT", ignore);
+  try { return await work(); } finally { process.off("SIGINT", ignore); }
 }
 
 // Bytes go straight from one program to the other, so binary files survive.

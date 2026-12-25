@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
 const PROVIDERS = new Set(["codex", "claude", "cloud", "groq", "local"]);
@@ -91,6 +93,17 @@ function externalAgentEnv(provider) {
     env.CLAUDE_CONFIG_DIR = path.resolve(process.env.EVERDAWN_CLAUDE_CONFIG_DIR ?? path.join(authRoot, "claude"));
   }
   return env;
+}
+
+// The official login of a provider, kept in Everdawn's own folder. Resolves to its exit code.
+export async function login(spec, run = spawn) {
+  const { name } = parseProvider(spec);
+  const [folder, args] = { claude: ["CLAUDE_CONFIG_DIR", ["auth", "login"]], codex: ["CODEX_HOME", ["login"]] }[name] ?? [];
+  if (!folder) throw new Error(`${name} has no login; it is set up with environment variables, see docs/configuration.md`);
+  const env = externalAgentEnv(name);
+  await mkdir(env[folder], { recursive: true, mode: 0o700 });
+  const program = path.join(import.meta.dirname, "..", "node_modules", ".bin", name);
+  return new Promise((resolve, reject) => run(program, args, { stdio: "inherit", env }).on("error", reject).on("close", resolve));
 }
 
 // Adapters report real token counts through `onUsage` when the provider returns them.

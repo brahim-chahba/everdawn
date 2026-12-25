@@ -6,16 +6,15 @@ Put settings in your environment or in a file named `.env` in the Everdawn folde
 
 ## Log in
 
-Everdawn keeps its logins apart from your normal Claude and Codex settings. Run these in the Everdawn folder:
+Everdawn keeps its logins apart from your normal Claude and Codex settings. Inside the terminal, use `/login`. On the command line:
 
 ```bash
-mkdir -p .everdawn/auth/claude .everdawn/auth/codex
-CLAUDE_CONFIG_DIR="$PWD/.everdawn/auth/claude" npx claude auth login
-CODEX_HOME="$PWD/.everdawn/auth/codex" npx codex login
+everdawn login claude
+everdawn login codex
 everdawn health claude:claude-haiku-5-5      # does the login work?
 ```
 
-If you set `EVERDAWN_HOME`, use its `auth` folder instead.
+The logins are in the folder `auth`, next to the [other data](commands.md#where-your-work-is). Groq, `cloud` and `local` have no login; they use the settings below.
 
 ## Providers
 
