@@ -12,7 +12,7 @@ deck = read("engine.html")
 sections = []
 for number, slide in enumerate(SLIDES, 1):
     cue = f"<p><b>Cue: {slide['cue']}</b></p>" if slide.get("cue") else ""
-    foot = "" if slide["label"] in ("Title", "Conclusion") else f' data-sec="{slide["who"].split()[0]}"'
+    foot = "" if slide["label"] in ("Title", "Closing") else ' data-sec=" "'
     sections.append(f'<section class="slide" aria-label="{slide["label"]}" data-time="{slide["time"]}"{foot}{" data-extra" if slide.get("extra") else ""}>{slide["html"]}\n<aside class="notes"><p><b>{slide["who"]}</b></p>{cue}<p>{slide["say"]}</p></aside></section>')
 data = lambda name: f"data:image/{'png' if name.endswith('png') else 'jpeg'};base64," + base64.b64encode((here / name).read_bytes()).decode()
 deck = re.sub(r"<link [^>]*>\n|<!-- FONTS.*?-->\n", "", deck)
@@ -25,6 +25,7 @@ deck = deck[:start] + "\n\n".join(sections) + "\n\n" + deck[end:]
 for mark, name in (("@@SHOT@@", "mission-control.jpg"), ("@@ENSAH@@", "ENSAH_logo.png"), ("@@UNIV@@", "Universite_logo.png")): deck = deck.replace(mark, data(name))
 deck = deck.replace("constructor(){", "constructor(){\n    if(new URLSearchParams(location.search).has('short'))document.querySelectorAll('.slide[data-extra]').forEach(s=>s.remove());", 1)
 deck = deck[:start] + re.sub(r"(?<=\w)'(?=(?:s|t|re|ve|m|ll)\b)", "’", deck[start:])
+deck = re.sub(r"@@LOGO:([\w-]+)@@", lambda m: "data:image/svg+xml;base64," + base64.b64encode((here / "logos" / f"{m[1]}.svg").read_bytes()).decode(), deck)
 assert deck.count('<section class="slide"') == len(SLIDES)
 (here / "deck.html").write_text(deck)
 
