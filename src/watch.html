@@ -4,104 +4,126 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Everdawn Mission Control</title>
+<link rel="stylesheet" href="/fonts.css">
 <style>
+/* The sky at the top tells how far the work is: night while it is planned, sunrise while it is written
+   and checked, day when it is accepted. Below it, one lane per agent shows who worked when. */
 :root {
   color-scheme: light;
-  --ground: #eef1f4; --panel: #fff; --ink: #16222e; --soft: #51616f; --line: #c6d0d9;
-  --live: #1f5fa8; --live-bg: #dde9f6; --good: #18704a; --good-bg: #dcefe5; --bad: #b0362b; --bad-bg: #f8e2de; --warn: #80560a;
-  --sans: "Familjen Grotesk", "Segoe UI", system-ui, sans-serif; --mono: "JetBrains Mono", Consolas, monospace;
+  --ground: #edf3fc; --panel: #fff; --ink: #0d1b3d; --soft: #4d5f86; --line: #cfdcf0; --track: #e3ecf9;
+  --blue: #1f5be0; --blue-bg: #dce8fd; --good: #0f7a4d; --good-bg: #d9f2e5; --bad: #c22f3d; --bad-bg: #fbe1e3; --warn: #8a5a00;
+  --planner: #6a4be0; --w1: #1f5be0; --w2: #0f8fd6; --w3: #0aa3a3; --w4: #4b6cb7; --lead: #12327f; --reviewer: #0f8a57; --tester: #b8740a;
+  --display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif; --sans: "DM Sans", "Segoe UI", system-ui, sans-serif; --mono: "DM Mono", Consolas, monospace;
 }
 @media (prefers-color-scheme: dark) { :root {
   color-scheme: dark;
-  --ground: #101820; --panel: #18232e; --ink: #e6edf3; --soft: #a0b0be; --line: #334454;
-  --live: #7db4ee; --live-bg: #1b3550; --good: #74cfa1; --good-bg: #173a2b; --bad: #f29a8e; --bad-bg: #46221f; --warn: #e3b866;
+  --ground: #0a1330; --panel: #111d42; --ink: #eaf1ff; --soft: #a3b5dc; --line: #263869; --track: #182755;
+  --blue: #86b2ff; --blue-bg: #1b3270; --good: #6fd6a4; --good-bg: #123f38; --bad: #ff98a0; --bad-bg: #4d1f38; --warn: #ecc06a;
+  --planner: #ab97ff; --w1: #6ea2ff; --w2: #56c2f7; --w3: #4ed6cf; --w4: #a9bdf0; --lead: #d5e3ff; --reviewer: #58cf96; --tester: #f0b34e;
 } }
 * { box-sizing: border-box; margin: 0; }
-main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 20px; }
 [hidden] { display: none !important; }
-body { background: var(--ground); color: var(--ink); font: 1rem/1.45 var(--sans); min-height: 100vh; padding: 20px 28px 24px; display: flex; flex-direction: column; gap: 20px; }
-h1, h2, h3 { line-height: 1.2; }
-h2 { font-size: 1.05rem; }
-:focus-visible { outline: 3px solid var(--live); outline-offset: 2px; }
+body { background: var(--ground); color: var(--ink); font: 1rem/1.45 var(--sans); min-height: 100vh; display: flex; flex-direction: column; }
+h1, h2 { font-family: var(--display); font-weight: 800; line-height: 1.12; }
+h2 { font-size: 1.2rem; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 
+/* Sky */
+.sky { --rise: 0; position: relative; overflow: hidden; color: #fff; padding: 16px 32px 26px; background: #0a1650; min-height: 178px; display: flex; flex-direction: column; justify-content: space-between; gap: 18px; }
+.sky::before { content: ""; position: absolute; inset: 0; opacity: calc(.18 + var(--rise) * .82); transition: opacity 2s; background: radial-gradient(circle at 78% 112%, #fff 0, #cfe4ff 13%, #7db3ff 27%, #2f74ee 46%, #1a47b8 68%, #112f8c 100%); }
+.sun { position: absolute; left: 78%; top: 100%; width: 190px; height: 190px; margin-left: -95px; border-radius: 50%; background: #fff; transform: translateY(calc(var(--rise) * -112px)); transition: transform 2s cubic-bezier(.2, .7, .2, 1); }
+.stars { position: absolute; inset: 0; opacity: calc(1 - var(--rise) * 1.4); transition: opacity 2s; background-image: radial-gradient(1.5px 1.5px at 12% 30%, #fff, transparent), radial-gradient(1px 1px at 31% 72%, #fff, transparent), radial-gradient(1.5px 1.5px at 46% 22%, #cfe0ff, transparent), radial-gradient(1px 1px at 58% 60%, #fff, transparent), radial-gradient(2px 2px at 67% 25%, #fff, transparent), radial-gradient(1px 1px at 84% 40%, #cfe0ff, transparent), radial-gradient(1.5px 1.5px at 93% 20%, #fff, transparent); }
+[data-phase="failed"] .sky::before, [data-phase="interrupted"] .sky::before { background: radial-gradient(circle at 78% 112%, #ffd9d4 0, #f08a86 16%, #a23a58 40%, #47235f 66%, #1b1a52 100%); }
+[data-phase="failed"] .sun, [data-phase="interrupted"] .sun { background: #ffc9c2; }
+.sky > *:not(.sun, .stars) { position: relative; }
 .bar { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; justify-content: space-between; }
-.bar strong { font-size: 1.05rem; }
-.bar label { color: var(--soft); display: flex; gap: 8px; align-items: center; min-width: 0; }
-select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; max-width: min(420px, 60vw); }
+.bar strong { font: 800 1.1rem var(--display); }
+.bar label { display: flex; gap: 8px; align-items: center; min-width: 0; }
+select { font: inherit; color: #0d1b3d; background: #fff; border: 0; border-radius: 6px; padding: 6px 8px; max-width: min(420px, 60vw); }
+#phase { font-size: 1.15rem; font-weight: 700; margin-bottom: 4px; }
+.sky h1 { font-size: clamp(1.5rem, 2.7vw, 2.4rem); max-width: min(24em, 62vw); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
-.head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px 40px; align-items: end; }
-.head h1 { font-size: clamp(1.4rem, 2.5vw, 2.1rem); max-width: 44ch; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-#phase { font-size: 1.15rem; color: var(--live); margin-bottom: 4px; font-weight: 600; }
-[data-phase="accepted"] #phase, [data-phase="finished"] #phase { color: var(--good); }
-[data-phase="failed"] #phase, [data-phase="interrupted"] #phase { color: var(--bad); }
-.figures { display: flex; gap: 32px; }
-.figures div { display: flex; flex-direction: column-reverse; }
-.figures dt { color: var(--soft); font-size: .92rem; }
-.figures dd { font-size: 1.7rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.15; }
-
-/* The relay: work passes from left to right along one line, and back when it is rejected. */
-#relay { list-style: none; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
-#relay li { position: relative; padding: 26px 18px 0 0; min-width: 0; }
-#relay li::before { content: ""; position: absolute; top: 8px; left: 0; right: 0; height: 2px; background: var(--line); }
-#relay li:last-child::before { display: none; }
-#relay li::after { content: ""; position: absolute; top: 1px; left: 0; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); background: var(--ground); }
-#relay li[data-tone="live"]::after { background: var(--live); border-color: var(--live); animation: breathe 1.6s ease-in-out infinite; }
-#relay li[data-tone="good"]::after { background: var(--good); border-color: var(--good); }
-#relay li[data-tone="bad"]::after { background: var(--bad); border-color: var(--bad); }
-@keyframes breathe { 50% { box-shadow: 0 0 0 7px var(--live-bg); } }
-#relay h3 { font-size: 1.2rem; }
-#relay .status { font-weight: 600; }
-[data-tone="live"] .status { color: var(--live); } [data-tone="good"] .status { color: var(--good); } [data-tone="bad"] .status { color: var(--bad); } [data-tone="idle"] .status { color: var(--soft); }
-#relay .now { min-height: 2.9em; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-#relay .small { color: var(--soft); font-size: .9rem; overflow-wrap: anywhere; }
-
-.panels { flex: 1; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 4fr) minmax(0, 5fr); gap: 20px; min-height: 340px; }
-.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-.panel h2 { padding: 12px 16px 8px; }
-.scroll { flex: 1 1 0; overflow: auto; padding: 0 16px 14px; min-height: 0; overscroll-behavior: contain; }
-.left { display: flex; flex-direction: column; gap: 20px; min-height: 0; }
-.left .panel:first-child { flex: 1 1 0; }
-.soft { color: var(--soft); }
-
-#plan { padding-left: 1.5em; } #plan li { padding: 4px 0; overflow-wrap: anywhere; } #plan li.done { color: var(--soft); } #plan li.done::marker { content: "✓  "; color: var(--good); }
-#guard { padding: 0 16px 14px; display: grid; gap: 6px; } #guard ul { padding-left: 1.2em; max-height: 6.5em; overflow: auto; color: var(--bad); overflow-wrap: anywhere; }
-#events { list-style: none; padding: 0; }
-#events li { display: grid; grid-template-columns: 3.2em 5.6em minmax(0, 1fr); gap: 8px; padding: 5px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
-#events li:first-child { border-top: 0; }
-#events time { color: var(--soft); font-variant-numeric: tabular-nums; } #events b { font-weight: 600; }
-#events .accept { color: var(--good); font-weight: 600; } #events .reject, #events .refused { color: var(--bad); font-weight: 600; } #events .warn { color: var(--warn); }
-#diff { font: .86rem/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-#diff span { display: block; min-height: 1.5em; } #diff .add { background: var(--good-bg); } #diff .del { background: var(--bad-bg); } #diff .file { font: 600 1rem/1.5 var(--sans); padding-top: 10px; }
-.notice { border-radius: 8px; padding: 14px 18px; font-size: 1.1rem; background: var(--bad-bg); color: var(--bad); font-weight: 600; overflow-wrap: anywhere; }
+main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 18px; padding: 18px 32px 24px; }
+.notice { margin: 18px 32px 0; border-radius: 8px; padding: 12px 18px; font-size: 1.08rem; background: var(--bad-bg); color: var(--bad); font-weight: 700; overflow-wrap: anywhere; }
 .notice.good { background: var(--good-bg); color: var(--good); }
-code { font-family: var(--mono); font-size: .92em; }
+.figures { display: flex; flex-wrap: wrap; gap: 6px 34px; align-items: baseline; }
+.figures div { display: flex; gap: 8px; align-items: baseline; }
+.figures dt { color: var(--soft); order: 1; } .figures dd { font: 800 1.55rem/1 var(--display); font-variant-numeric: tabular-nums; }
+.figures .alarm dd, .figures .alarm dt { color: var(--bad); }
 
-@media (min-width: 1000px) { body { height: 100vh; min-height: 720px; } }
+/* Lanes */
+.lanes { background: var(--panel); border-radius: 12px; padding: 14px 20px 12px; }
+.laneshead { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 32px; align-items: baseline; margin-bottom: 8px; }
+#lanes { list-style: none; padding: 0; }
+#lanes li { display: grid; grid-template-columns: 9.5em minmax(0, 1fr) minmax(0, 19em); gap: 18px; align-items: center; min-height: 36px; padding: 3px 0; }
+.who { display: flex; align-items: baseline; gap: 8px; min-width: 0; } .who b { font-weight: 700; white-space: nowrap; }
+.who i { flex: none; width: 11px; height: 11px; border-radius: 50%; background: var(--c); align-self: center; }
+.word { color: var(--soft); font-size: .92rem; white-space: nowrap; }
+[data-tone="live"] .word { color: var(--blue); font-weight: 700; } [data-tone="good"] .word { color: var(--good); font-weight: 700; } [data-tone="bad"] .word { color: var(--bad); font-weight: 700; }
+[data-tone="live"] .who i { animation: breathe 1.6s ease-in-out infinite; }
+@keyframes breathe { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--c) 28%, transparent); } }
+.track { position: relative; height: 22px; background: var(--track); border-radius: 6px; }
+.span { position: absolute; top: 0; bottom: 0; min-width: 6px; border-radius: 6px; background: var(--c); }
+.span.open { background: repeating-linear-gradient(115deg, var(--c) 0 12px, color-mix(in srgb, var(--c) 76%, #fff) 12px 24px); background-size: 200% 100%; border-radius: 6px 0 0 6px; }
+.mark { position: absolute; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; border: 2px solid var(--panel); color: #fff; font: 700 12px/16px var(--sans); text-align: center; background: var(--good); }
+.mark.bad { background: #c22f3d; } .mark.warn { background: #a86d00; }
+.now { font-size: .95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.now small { color: var(--soft); font-size: .86rem; }
+.scale { display: grid; grid-template-columns: 9.5em minmax(0, 1fr) minmax(0, 19em); gap: 18px; color: var(--soft); font-size: .86rem; font-variant-numeric: tabular-nums; } .scale p { grid-column: 2; display: flex; justify-content: space-between; }
+
+/* Details */
+.panels { flex: 1; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 4fr) minmax(0, 5fr); gap: 18px; min-height: 280px; }
+.panel { background: var(--panel); border-radius: 12px; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.panel h2 { padding: 14px 18px 8px; }
+.scroll { flex: 1 1 0; overflow: auto; padding: 0 18px 14px; min-height: 0; overscroll-behavior: contain; }
+.left { display: flex; flex-direction: column; gap: 18px; min-height: 0; } .left .panel:first-child { flex: 1 1 0; }
+.soft { color: var(--soft); }
+#plan { list-style: none; padding: 0; } #plan li { position: relative; padding: 5px 0 5px 28px; overflow-wrap: anywhere; }
+#plan li::before { content: ""; position: absolute; left: 0; top: 8px; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); }
+#plan li.in_progress::before { border-color: var(--blue); background: linear-gradient(90deg, var(--blue) 50%, transparent 50%); }
+#plan li.done { color: var(--soft); } #plan li.done::before { content: "✓"; border-color: var(--good); background: var(--good); color: var(--panel); font: 700 11px/12px var(--sans); text-align: center; }
+#guard { padding: 0 18px 14px; display: grid; gap: 6px; } #guardline { font-weight: 700; } #guard ul { list-style: none; padding: 0; max-height: 9em; overflow: auto; display: grid; gap: 5px; } #guard li { background: var(--bad-bg); color: var(--bad); border-radius: 6px; padding: 5px 10px; font-size: .92rem; overflow-wrap: anywhere; }
+#events { list-style: none; padding: 0; }
+#events li { display: grid; grid-template-columns: 2.9em 5.6em minmax(0, 1fr); gap: 8px; padding: 5px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+#events li:first-child { border-top: 0; }
+#events time { color: var(--soft); font-variant-numeric: tabular-nums; } #events b { font-weight: 700; color: var(--c); }
+#events .accept { color: var(--good); font-weight: 700; } #events .reject, #events .refused { color: var(--bad); font-weight: 700; } #events .warn { color: var(--warn); }
+.files { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 18px 10px; max-height: 5.4em; overflow: auto; flex: none; }
+.files button { font: 500 .85rem var(--mono); color: var(--ink); background: var(--track); border: 0; border-radius: 6px; padding: 4px 9px; cursor: pointer; } .files button:hover { background: var(--blue-bg); } .files em { font-style: normal; color: var(--good); } .files del { text-decoration: none; color: var(--bad); }
+#diff { font: .86rem/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+#diff span { display: block; min-height: 1.5em; padding: 0 6px; } #diff .add { background: var(--good-bg); } #diff .del { background: var(--bad-bg); } #diff .file { font: 700 1rem/1.5 var(--sans); padding: 12px 0 4px; }
+
+@media (min-width: 1000px) { body { height: 100vh; min-height: 860px; } }
 @media (max-width: 999px) {
-  body { padding: 16px; }
-  .head, .panels { grid-template-columns: minmax(0, 1fr); } .figures { flex-wrap: wrap; gap: 12px 28px; }
-  #relay { grid-auto-flow: row; gap: 14px; } #relay li { padding: 0 0 0 30px; } #relay li::before { top: 8px; bottom: -22px; left: 7px; right: auto; width: 2px; height: auto; } #relay li::after { top: 4px; } #relay .now { min-height: 0; }
+  .sky, main { padding-left: 16px; padding-right: 16px; } .notice { margin: 16px 16px 0; } .sky h1 { max-width: none; -webkit-line-clamp: 4; }
+  .panels { grid-template-columns: minmax(0, 1fr); } .scale { grid-template-columns: 1fr; } .scale p { grid-column: 1; }
+  #lanes li { grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px 0; }
   .scroll, .left .panel:first-child { flex: none; } .scroll { max-height: 420px; }
 }
-@media (prefers-reduced-motion: reduce) { #relay li::after { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
-<div class="bar"><strong>Everdawn Mission Control</strong><label>Showing <select id="pick"><option value="">the newest activity</option></select></label></div>
+<header class="sky">
+  <div class="stars" aria-hidden="true"></div><div class="sun" aria-hidden="true"></div>
+  <div class="bar"><strong>Everdawn Mission Control</strong><label>Showing <select id="pick"><option value="">the newest activity</option></select></label></div>
+  <div><p id="phase" role="status"></p><h1 id="task">Waiting for the first run</h1></div>
+</header>
 <p class="notice" id="notice" role="status" hidden></p>
 <main id="main" hidden>
-  <header class="head">
-    <div><p id="phase" role="status"></p><h1 id="task"></h1></div>
-    <dl class="figures"><div><dt>time</dt><dd id="time"></dd></div><div><dt>tokens</dt><dd id="tokens"></dd></div><div><dt>sent back</dt><dd id="repairs"></dd></div></dl>
-  </header>
-  <ol id="relay" aria-label="Agents, in working order"></ol>
+  <section class="lanes">
+    <div class="laneshead"><h2>Who is working</h2>
+      <dl class="figures"><div><dt>min</dt><dd id="time"></dd></div><div><dt>tokens</dt><dd id="tokens"></dd></div><div><dt id="repairsword"></dt><dd id="repairs"></dd></div><div id="refusedbox"><dt>refused</dt><dd id="refusedcount"></dd></div></dl></div>
+    <ol id="lanes" aria-label="Agents, in working order"></ol>
+    <div class="scale" aria-hidden="true"><p id="scale"></p></div>
+  </section>
   <div class="panels">
     <div class="left">
-      <section class="panel"><h2>Plan</h2><div class="scroll" tabindex="0" role="region" aria-label="Plan"><ol id="plan"></ol><p class="soft" id="noplan"></p></div></section>
+      <section class="panel"><h2 id="plantitle">Plan</h2><div class="scroll" tabindex="0" role="region" aria-label="Plan"><ol id="plan"></ol><p class="soft" id="noplan"></p></div></section>
       <section class="panel"><h2>Security guard</h2><div id="guard"><p id="guardline"></p><ul id="refused"></ul><p class="soft" id="chain"></p></div></section>
     </div>
     <section class="panel"><h2>Live events</h2><div class="scroll" tabindex="0" role="region" aria-label="Live events, newest first"><ol id="events"></ol></div></section>
-    <section class="panel"><h2>Code changes</h2><div class="scroll" tabindex="0" role="region" aria-label="Code changes"><div id="diff"></div></div></section>
+    <section class="panel"><h2>Code changes</h2><div class="files" id="files"></div><div class="scroll" id="diffbox" tabindex="0" role="region" aria-label="Code changes"><div id="diff"></div></div></section>
   </div>
 </main>
 <script>
@@ -110,58 +132,94 @@ const $ = (id) => document.getElementById(id);
 const el = (tag, text, className) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (className) node.className = className; return node; };
 const NAMES = { planner: "Planner", writer: "Writer", reviewer: "Reviewer", tester: "Tester", you: "You", everdawn: "Everdawn" };
 const PHASES = {
-  waiting: "Waiting for a task", planning: "Planning", writing: "Writing the code", checking: "Checking the work", repairing: "Repairing after a rejection",
+  waiting: "Waiting for a task", planning: "Planning", writing: "Writing the code", combining: "Putting the parts together", checking: "Checking the work", repairing: "Repairing after a rejection",
   accepted: "Accepted: the check passed", finished: "Finished, without a check", failed: "Stopped", interrupted: "Interrupted: Everdawn is no longer running this task",
 };
-const STATUS = { waiting: ["Waiting", "idle"], thinking: ["Thinking", "live"], acting: ["Working", "live"], done: ["Done", "good"], accept: ["Accepts", "good"], reject: ["Rejects", "bad"], stopped: ["Stopped", "bad"] };
+const RISE = { waiting: 0, planning: .08, writing: .3, combining: .5, repairing: .55, checking: .7, accepted: 1, finished: .8, failed: .2, interrupted: .2 };
+const STATUS = { waiting: ["waits", "idle"], thinking: ["thinks", "live"], acting: ["works", "live"], done: ["done", "good"], accept: ["accepts", "good"], reject: ["rejects", "bad"], stopped: ["stopped", "bad"] };
 const number = new Intl.NumberFormat("en");
 const minutes = (ms) => { const seconds = Math.max(0, Math.round(ms / 1000)); return seconds < 3600 ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : `${Math.floor(seconds / 3600)} h ${Math.floor(seconds / 60) % 60} min`; };
 let state, drawn;
 
+// With several writers, the run's own writer is the one who joins their parts.
+const nameOf = (agent) => agent === "writer" && state.parts.length ? "Lead" : NAMES[agent] ?? agent.replace(/^writer-/, "Writer ");
+const colourOf = (agent) => { const part = /^writer-(\d+)/.exec(agent)?.[1]; return `var(--${part ? `w${(part - 1) % 4 + 1}` : agent === "writer" ? state.parts.length ? "lead" : "w1" : NAMES[agent] && !["you", "everdawn"].includes(agent) ? agent : "ink"})`; };
+
 function notice(text, good) { $("notice").hidden = !text; $("notice").className = good ? "notice good" : "notice"; if ($("notice").textContent !== text) $("notice").textContent = text ?? ""; }
 
-function diffLines(text) {
-  if (!text) return [el("p", "No changes yet.", "soft")];
+function drawDiff(text) {
+  if (!text) { $("files").replaceChildren(); $("diff").replaceChildren(el("p", "No changes yet.", "soft")); return; }
+  const files = [];
   let inHeader = false;
-  return text.split("\n").flatMap((line) => {
-    if (line.startsWith("diff --git ")) { inHeader = true; return [el("span", line.replace(/^.* b\//, ""), "file")]; }
+  const lines = text.split("\n").flatMap((line) => {
+    if (line.startsWith("diff --git ")) { inHeader = true; files.push({ name: line.replace(/^.* b\//, ""), added: 0, removed: 0 }); return [files.at(-1).node = el("span", files.at(-1).name, "file")]; }
     if (line.startsWith("@@")) { inHeader = false; return []; }
     if (inHeader && !line.startsWith("Binary")) return [];
+    if (files.length && line[0] === "+") files.at(-1).added += 1;
+    if (files.length && line[0] === "-") files.at(-1).removed += 1;
     return [el("span", line, line[0] === "+" ? "add" : line[0] === "-" ? "del" : "")];
   });
+  $("files").replaceChildren(...files.map(({ name, added, removed, node }) => { const button = el("button", `${name} `); button.type = "button"; button.append(el("em", `+${added}`), " ", el("del", `−${removed}`)); button.onclick = () => node.scrollIntoView({ block: "start" }); return button; }));
+  $("diff").replaceChildren(...lines);
+}
+
+const live = () => ["planning", "writing", "combining", "checking", "repairing"].includes(state.phase);
+const endTime = () => (state.ended ? Date.parse(state.ended) : live() ? Date.now() : Date.parse(state.lastEvent ?? state.started));
+
+function drawLanes() {
+  const start = Date.parse(state.started);
+  const whole = Math.max(endTime() - start, 1000);
+  const at = (time) => `${Math.min(100, Math.max(0, (time - start) / whole * 100))}%`;
+  $("lanes").replaceChildren(...state.agents.map((agent) => {
+    const [word, tone] = STATUS[agent.status];
+    const li = el("li"); li.dataset.tone = tone; li.style.setProperty("--c", colourOf(agent.role));
+    const who = el("div", undefined, "who"); who.append(el("i"), el("b", nameOf(agent.role)), el("span", agent.part?.status === "merged" ? "merged" : word, "word"));
+    const track = el("div", undefined, "track");
+    const spans = state.spans.filter((span) => span.agent === agent.role);
+    spans.forEach((span, index) => {
+      const open = tone === "live" && index === spans.length - 1;
+      const bar = el("div", undefined, open ? "span open" : "span");
+      const from = Date.parse(span.from), to = open ? endTime() : Date.parse(span.to);
+      bar.style.left = at(from); bar.style.width = `${(to - from) / whole * 100}%`;
+      track.append(bar);
+    });
+    const marks = state.events.filter((entry) => entry.agent === agent.role && ["refused", "reject"].includes(entry.kind) || entry.agent === agent.role && entry.kind === "accept" && ["reviewer", "tester"].includes(agent.role));
+    for (const entry of marks) { const bad = entry.kind !== "accept"; const mark = el("span", bad ? entry.kind === "refused" ? "!" : "✕" : "✓", bad ? "mark bad" : "mark"); mark.title = `${minutes(Date.parse(entry.time) - start)} ${entry.text}`; mark.style.left = `clamp(10px, ${at(Date.parse(entry.time))}, 100% - 10px)`; track.append(mark); }
+    const now = el("p", agent.part && !["writing", "waiting"].includes(agent.part.status) || !agent.now ? agent.part?.text ?? agent.now : agent.now, "now");
+    now.title = agent.part?.text ?? agent.now;
+    if (agent.tokens) now.prepend(el("small", `${agent.tokens >= 1000 ? `${Math.round(agent.tokens / 1000)}k` : agent.tokens}  `));
+    li.append(who, track, now);
+    return li;
+  }));
+  $("scale").replaceChildren(...[0, .25, .5, .75, 1].map((share) => el("span", minutes(whole * share))));
+  $("time").textContent = state.phase === "waiting" ? "0:00" : minutes(whole);
 }
 
 function draw() {
   document.body.dataset.phase = state.phase;
+  const done = state.plan.length ? state.plan.filter((step) => step.status === "done").length / state.plan.length : 0;
+  document.querySelector(".sky").style.setProperty("--rise", RISE[state.phase] + (state.phase === "writing" ? done * .2 : 0));
   $("phase").textContent = PHASES[state.phase];
   $("task").textContent = state.task ?? `Project: ${state.project}`;
   $("tokens").textContent = (state.estimated ? "≈ " : "") + number.format(state.tokens);
   $("repairs").textContent = state.repairs;
-  const last = state.checks.at(-1);
-  const result = { accepted: ["Accepted", "good"], finished: ["Not checked", "idle"], failed: ["Not accepted", "bad"], interrupted: ["Not finished", "bad"] }[state.phase] ?? ["Not yet", "idle"];
-  const stations = state.agents.map((agent) => ({ title: NAMES[agent.role], word: STATUS[agent.status], now: agent.now, small: agent.model ? `${agent.model.replace(/^claude:/, "")}, ${number.format(agent.tokens)} tokens${agent.rounds > 1 ? `, round ${agent.rounds}` : ""}` : "" }));
-  stations.push({ title: "Result", word: result, now: last?.tests ? `Your tests ${last.tests.passed ? "pass" : "fail"}: ${last.tests.command}` : state.reason ?? "", small: "" });
-  $("relay").replaceChildren(...stations.map(({ title, word, now, small }) => { const li = el("li"); li.dataset.tone = word[1]; li.append(el("h3", title), el("p", word[0], "status"), el("p", now, "now"), el("p", small, "small")); return li; }));
-  $("plan").replaceChildren(...state.plan.map((step) => el("li", step.text, step.status === "done" ? "done" : "")));
-  $("noplan").textContent = state.plan.length ? "" : state.phase === "planning" ? "The planner is reading the project." : "This task has no plan.";
+  $("repairsword").textContent = state.repairs === 1 ? "time sent back" : "times sent back";
   const { allowed, refused } = state.guard;
+  $("refusedcount").textContent = refused.length; $("refusedbox").className = refused.length ? "alarm" : "";
+  $("plantitle").textContent = state.parts.length ? "Parts of the work" : "Plan";
+  $("plan").replaceChildren(...state.plan.map((step) => el("li", step.text, step.status)));
+  $("noplan").textContent = state.plan.length ? "" : state.phase === "planning" ? "The planner is reading the project." : "This task has no plan.";
   $("guardline").textContent = `${number.format(allowed + refused.length)} requests checked, ${refused.length ? `${refused.length} refused` : "none refused"}`;
   $("refused").hidden = !refused.length;
-  $("refused").replaceChildren(...refused.map((entry) => el("li", `${NAMES[entry.agent]}: ${entry.text}`)));
+  $("refused").replaceChildren(...refused.map((entry) => el("li", `${nameOf(entry.agent)}: ${entry.text}`)));
   $("chain").textContent = `Log intact: ${number.format(state.entries)} entries verified`;
   const start = Date.parse(state.started);
-  $("events").replaceChildren(...state.events.toReversed().map((entry) => { const li = el("li"); li.append(el("time", minutes(Date.parse(entry.time) - start)), el("b", NAMES[entry.agent]), el("span", entry.text, entry.kind)); return li; }));
-  $("diff").replaceChildren(...diffLines(state.diff));
-}
-
-function tick() {
-  if (!state?.started) return;
-  if (state.phase === "waiting") { $("time").textContent = "0:00"; return; }
-  $("time").textContent = minutes((state.ended ? Date.parse(state.ended) : state.phase === "interrupted" ? Date.parse(state.lastEvent) : Date.now()) - Date.parse(state.started));
+  $("events").replaceChildren(...state.events.toReversed().map((entry) => { const li = el("li"); li.style.setProperty("--c", colourOf(entry.agent)); li.append(el("time", minutes(Date.parse(entry.time) - start)), el("b", nameOf(entry.agent)), el("span", entry.text, entry.kind)); return li; }));
 }
 
 async function get(url) { const response = await fetch(url); const value = await response.json(); if (!response.ok) throw new Error(value.error); return value; }
 
+let shownDiff;
 async function refresh() {
   try {
     const runs = await get("/api/runs");
@@ -172,21 +230,23 @@ async function refresh() {
       $("pick").value = ids.some((run) => run.id === chosen) ? chosen : "";
     }
     // Without a choice, stay with a task until it ends, so another run cannot take the screen.
-    const busy = ["planning", "writing", "checking", "repairing"].includes(state?.phase) && runs.some((run) => run.id === state.id);
+    const busy = state && live() && runs.some((run) => run.id === state.id);
     const id = $("pick").value || (busy ? state.id : runs[0]?.id);
-    if (!id) { $("main").hidden = true; notice("No runs yet. Create one with: everdawn create <project>", true); return; }
+    if (!id) { $("main").hidden = true; notice("No runs yet. Start one: type everdawn inside a project.", true); return; }
     state = await get(`/api/runs/${id}`);
     $("main").hidden = Boolean(state.tampered);
-    if (state.tampered) { drawn = null; notice(`This run's log was changed or damaged. ${state.tampered}. Nothing from it is shown, because it can no longer be trusted.`); return; }
-    notice(state.reason ? `Why it stopped: ${state.reason}` : "");
-    const seen = JSON.stringify(state);
+    if (state.tampered) { drawn = null; document.body.dataset.phase = "failed"; $("phase").textContent = "Not trusted"; $("task").textContent = `Project: ${state.project}`; notice(`This run's log was changed or damaged. ${state.tampered}. Nothing from it is shown, because it can no longer be trusted.`); return; }
+    if (state.delivered && state.phase === "accepted") notice(state.delivered.url ? `Pull request opened: ${state.delivered.url}` : `Ready on branch ${state.delivered.branch}`, true);
+    else notice(state.reason ? `Why it stopped: ${state.reason}` : "");
+    const { diff, ...rest } = state;
+    const seen = JSON.stringify(rest);
     if (seen !== drawn) { draw(); drawn = seen; }
-    tick();
+    if (`${id}${diff}` !== shownDiff) { drawDiff(diff); shownDiff = `${id}${diff}`; } // redrawing would lose the reader's place
+    drawLanes();
   } catch (error) { notice(`No connection to Mission Control: ${error.message}. The agents are not affected.`); }
 }
 $("pick").addEventListener("change", refresh);
 (async () => { for (;;) { await refresh(); await new Promise((resolve) => setTimeout(resolve, 1000)); } })();
-setInterval(tick, 1000);
 </script>
 </body>
 </html>

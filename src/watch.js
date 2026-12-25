@@ -219,12 +219,12 @@ async function showRun(id, home, cache) {
 
 export async function serveWatch({ home = homeDirectory(), port = 4173, host = "127.0.0.1" } = {}) {
   process.env.GIT_OPTIONAL_LOCKS = "0"; // `git status` and `diff` must not write to a workspace in use
-  const page = await readFile(path.join(import.meta.dirname, "watch.html"));
+  const [page, fonts] = await Promise.all(["watch.html", "watch-fonts.css"].map((name) => readFile(path.join(import.meta.dirname, name))));
   const cache = {};
   const server = createServer(async (request, response) => {
     const send = (code, type, body) => response.writeHead(code, {
       "content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff",
-      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
+      "content-security-policy": "default-src 'none'; style-src 'self' 'unsafe-inline'; font-src data:; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
     }).end(body);
     const json = (code, value) => send(code, "application/json", JSON.stringify(value));
     // Another site can point its own name at this computer; only local names may read the runs.
@@ -232,6 +232,7 @@ export async function serveWatch({ home = homeDirectory(), port = 4173, host = "
     if (request.method !== "GET") return json(405, { error: "Read-only" });
     try {
       if (request.url === "/") return send(200, "text/html; charset=utf-8", page);
+      if (request.url === "/fonts.css") return send(200, "text/css", fonts);
       const runs = await listRuns(home);
       if (request.url === "/api/runs") return json(200, runs.map(({ source, ...item }) => item));
       const id = request.url.match(/^\/api\/runs\/([\w-]+)$/)?.[1];
