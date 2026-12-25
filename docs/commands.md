@@ -1,6 +1,6 @@
 # Commands
 
-[README](../README.md) · [Commands](commands.md) · [Configuration](configuration.md) · [How it works](how-it-works.md) · [Evaluation](evaluation.md)
+[README](../README.md) · [Commands](commands.md) · [Configuration](configuration.md) · [How it works](how-it-works.md) · [Threat model](threat-model.md) · [Extensions](extensions.md) · [Evaluation](evaluation.md)
 
 ## In the terminal
 
@@ -64,7 +64,7 @@ everdawn rollback <run-id>         # back to the baseline checkpoint
 
 Every run works on its own git clone under `.everdawn/runs/<id>/`. Your repository changes only when you ask for the result: `deliver` adds a branch and leaves your files and the current branch alone, and `/apply` in the terminal changes your files.
 
-`EVERDAWN_HOME` if set, else `.everdawn` in the current folder, else `.everdawn` in the folder where Everdawn is installed.
+The `.everdawn` folder is where Everdawn is installed. Set `EVERDAWN_HOME` to use another one. A `.everdawn` folder inside a project is never used, because the project could be hostile.
 
 ## Mission Control
 

@@ -1,8 +1,8 @@
 # Configuration
 
-[README](../README.md) · [Commands](commands.md) · [Configuration](configuration.md) · [How it works](how-it-works.md) · [Evaluation](evaluation.md)
+[README](../README.md) · [Commands](commands.md) · [Configuration](configuration.md) · [How it works](how-it-works.md) · [Threat model](threat-model.md) · [Extensions](extensions.md) · [Evaluation](evaluation.md)
 
-Put settings in your environment or in a file named `.env` in the Everdawn folder. Git ignores that file; never commit keys.
+Put settings in your environment, or copy `.env.example` to `.env` in the Everdawn folder. Git ignores `.env`; never commit keys.
 
 ## Log in
 

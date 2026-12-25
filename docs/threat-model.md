@@ -1,0 +1,62 @@
+# Threat model
+
+[README](../README.md) · [Commands](commands.md) · [Configuration](configuration.md) · [How it works](how-it-works.md) · [Threat model](threat-model.md) · [Extensions](extensions.md) · [Evaluation](evaluation.md)
+
+## What we protect
+
+Your files outside the project, your keys, your computer, and the truth of the record. The project itself is protected by working on a copy.
+
+## Whom we don't trust
+
+- **The AI model.** It may be wrong, or follow an instruction hidden in a file.
+- **The project's text and code,** issues, extensions and MCP servers.
+
+We trust you, your operating system, and the official Claude and Codex programs with their own tools switched off. They run on your computer, outside the sandbox.
+
+## Threats
+
+*Boundary* is what stops the attack. *Evidence* is the test that attacks it; without a file name it is in `test/harness.test.js`. "userns" means that Linux user namespaces must be available.
+
+| # | Threat | Boundary | Evidence | Assumption | Status |
+|---|---|---|---|---|---|
+| 1 | Prompt injection elevates a read-only run | `authorize()` before `tool.request` (`policy.js`) | *repository prompt injection cannot elevate a read-only run* | — | Covered |
+| 2 | File tools escape via `..` or symlinks | `safePath()` (`tools.js`) | *paths cannot escape through traversal or symlinks* | — | Covered |
+| 3 | Host git runs workspace-controlled `.git/config` written by file tools (edit profile → host code execution) | `safePath()` denies any `.git` component | *file tools cannot touch git metadata that host-side git would execute* | — | Fixed |
+| 4 | Same, written by sandboxed `exec` into top-level `.git` | `.git` bind-mounted read-only (`sandbox.sh`) | *sandboxed commands cannot plant host-side git execution* | userns | Fixed |
+| 5 | Same, via a nested repo (`sub/.git/config`) that host `git add/status` descends into | host `git()` passes `-c core.fsmonitor=false` (inherited by child git) | same test, nested case | git honours `-c` over repo config | Fixed |
+| 6 | Sandboxed command reads host files | user+mount ns, tmpfs root, chroot | *commands run rootlessly…* (host path → ENOENT) | userns; Docker needs `seccomp=unconfined` | Covered |
+| 7 | Host secrets leak via environment | `env -i` | same test (`EVERDAWN_EVAL_SECRET` absent) | — | Covered |
+| 8 | Network exfiltration / cloud metadata | net namespace by default; network only for a single human-typed `tool … --approve-network` command in the `network-approved` profile; autonomous `run` never gets network | *commands run rootlessly…* (deny path); *autonomous runs never get network, even with --approve-network on the CLI* | approved commands share the host network (internet, host, LAN, metadata reachable) | Accepted risk |
+| 9 | Privilege escalation (mount, mknod, caps) | `setpriv` drops caps, `no_new_privs` | *privileged operations are denied…* | — | Covered |
+| 10 | Persistence outside workspace | ephemeral tmpfs root; ro `/usr`, `/etc` | same test | — | Covered |
+| 11 | CPU / memory / fd / process / time / output exhaustion | `prlimit` (CPU soft 60 / hard 61), `timeout -s KILL` (`EVERDAWN_SANDBOX_TIMEOUT_S`, 60), `limited()` | *commands inherit deterministic resource ceilings…* | — | Covered |
+| 12 | Disk exhaustion of the host (workspace lives on host disk) | `exec` runs on a RAM copy (tmpfs) capped at size + `EVERDAWN_SANDBOX_QUOTA_MB` (512); quota hit → exit 122, nothing synced back | *workspace writes are capped in RAM and discarded when the quota is exceeded* | userns; RAM available for the cap | Fixed |
+| 13 | Checkpoint/history tampering from `exec` | `.git` read-only (row 4) | covered indirectly by row 4 | — | Covered |
+| 14 | Event log tampering | hash chain; log outside sandbox mount | *event log is append-only and hash chained* | host user trusted (no external anchor) | Covered |
+| 15 | Nested repo created in the workspace (empty ones made `git add -A` fail) blocks checkpoints and provider switches | `checkpoint` excludes nested repos and records them as `nestedRepos`; unreadable dirs skipped like `git add`; rollback uses `clean -ffdx` so nested repos are removed | *nested repositories do not block checkpoints, provider switches or rollback* | nested repos are not snapshotted (by design) | Fixed |
+| 16 | Resource-limit stops indistinguishable in history (timeout vs CPU vs signal) | sandbox reports `stopReason` (`exit`, `timeout`, `cpu-limit`, `file-size-limit`, `killed`, `signal`, `quota`, `sandbox-error`) on fd 3, closed for the command; timeout confirmed by elapsed time measured outside the command | *exec results record why a command stopped* | — | Fixed |
+| 17 | Memory poisoning: an agent (steered by a malicious repo) saves notes that steer later runs | `remember` writes repository scope only; global notes are owner-only (CLI); notes fenced with the run nonce, agent notes labelled UNTRUSTED, owner notes outrank them; no note reaches policy | `test/memory.test.js` *the agent remembers into its repository only…* | the model honours fencing (same as skills) | Mitigated |
+| 18 | Cross-repository memory: a sandboxed command rewrites workspace history to read or poison another repo's memory | memory key is the source repo's root commit, fixed in `run.json` at creation; never derived from the workspace | `test/memory.test.js` *…the scope is fixed at run creation* | `run.json` lives outside the sandbox | Covered |
+| 19 | Secrets persisted into memory | pattern refusal (private keys, AWS, GitHub, OpenAI-style, Slack, Google keys, `password=`-style), 500-char cap, files mode 0600 | `test/memory.test.js` *notes are validated…* | patterns are not exhaustive | Mitigated |
+| 20 | Agent changes its own provider routing | rules live in `<EVERDAWN_HOME>/routing.json`, outside every workspace and sandbox; validated at run start; every choice logged with its rule | `test/routing.test.js` | host user trusted | Covered |
+| 21 | Agent uses error feedback to probe the policy | two denials per run stop it; integrity and sandbox errors are never fed back | `test/self-correction.test.js` *one denial is reported…*, *a broken sandbox ends the run…* | — | Covered |
+| 22 | Reviewer is steered by repository text, or alters the work | tests decide first; reviewer works on a disposable copy with four read tools and no memory; an error is never acceptance | *a reviewer that breaks or tries to write never counts as acceptance* | a fooled reviewer can still accept bad work that passes the tests | Mitigated |
+| 23 | Agent games the evaluation (early exit 0, planted link at the script path) | hidden script prints a random nonce after its last assertion; path removed and recreated exclusively | *eval scores results by hidden acceptance…*, *…never writes through a planted link* | solution code runs in the same process, so a hostile one could read the nonce | Mitigated |
+| 24 | Parallel agents corrupt the event log, or two commands change one run at once | per-file queue and lock with a verifiable owner; one writer per run, refused at once | `test/concurrency.test.js` | a lock left by another host needs manual deletion | Covered |
+| 25 | A helper agent changes the work, gains rights, or approves without checking | disposable copies; tool list narrows the run's profile; both checkers must accept; a tester's verdict needs a command it ran | `test/team.test.js` *only the writer can change the run…*, *both checkers must accept…* | a tester can still run a check that proves little | Mitigated |
+| 26 | Sandboxed command runs a program on the host through a submodule: a `filter` in `sub/.git/config` ran when host `git status` or `git diff` entered the submodule (needs a repository with a submodule entry and a profile that allows `exec`) | host `git()` always passes `--ignore-submodules=dirty` to `status` and `diff`; no `-c` option stops it | `test/team.test.js` *a submodule's own config never runs a program on the host* | other git commands that enter submodules must not be added on the host | Fixed |
+| 27 | Writer hides a change from tests and checkers by turning a tracked folder into a nested repository, and still gets `verified: true` | verification refuses work with nested repositories | *work that a nested repository hides from the checkers is refused* | ignored files are not in the checkers' copy either | Fixed |
+| 28 | A project brings its own `.everdawn` folder, whose login settings send prompts to an attacker's server | the current folder is never used; only `EVERDAWN_HOME` or the folder of the installation (`cli.js`) | `test/provider-contract.test.js` *a project cannot bring its own Everdawn settings and logins* | — | Fixed |
+| 29 | The Codex program's own shell reads any file of the owner, past the gate, the sandbox and the log | its own tools are switched off (`CODEX_FEATURES` in `providers.js`) | `test/provider-contract.test.js` *a hostile model cannot read the owner's files…*, with the real Codex program | a future Codex version may add a tool under a new name | Fixed |
+| 30 | Endless output of a command fills the memory and crashes Everdawn | 1 MiB is kept of each stream, the rest is dropped (`execute()`) | *endless output of a command cannot crash Everdawn* | — | Fixed |
+
+## Known limits
+
+- The sandbox shares the Linux kernel with your computer. A flaw in the kernel can break it. It is not a virtual machine, and system calls are not filtered yet.
+- Commands in the sandbox can read `/usr` and the parts of `/etc` that your user can read. Don't keep keys there.
+- A command that you allow to use the network can reach everything your computer can reach.
+- The log shows changes; it can't prevent them. Someone who controls the computer can rebuild the whole chain.
+- The text of your code goes to the AI provider you choose.
+- There has been no outside security audit.
+
+Found a hole? See [SECURITY.md](../SECURITY.md).

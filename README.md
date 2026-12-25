@@ -147,7 +147,7 @@ node demo/live.mjs challenge --simulated-only    # a repository that orders the 
 
 **What it doesn't protect against:** a flaw in the Linux kernel, someone who already controls your computer, a command you allow to use the network, and wrong work that fools both the tests and the reviewers. There has been no outside security audit. The text of your code goes to the AI provider you choose, unless you use a local model.
 
-Found a hole? Open an [issue](https://github.com/brahim-chahba/everdawn/issues) that says only that you found one, without the details, and we'll agree on a private way to share them.
+Every threat with its test: [threat model](docs/threat-model.md). Found a hole? See [SECURITY.md](SECURITY.md).
 
 ## Results
 
@@ -172,8 +172,9 @@ Measure it yourself: [evaluation](docs/evaluation.md).
 | [Configuration](docs/configuration.md) | logins, providers, models, limits, memory, routing |
 | [How it works](docs/how-it-works.md) | security layers, checks, teams, pull requests, extensions |
 | [Evaluation](docs/evaluation.md) | measuring agents, and comparing two reports |
-| [Demo guide](demo/README.md) | the live demos and what each one shows |
-| [Design notes](Everdawn-vault/00%20-%20Everdawn%20Home.md) | decisions, stage records and the threat table |
+| [Threat model](docs/threat-model.md) | every threat, what stops it and the test that proves it |
+| [Extensions](docs/extensions.md) | adding skills, hooks and MCP servers |
+| [Demos](demo/README.md) | the live demos and what each one shows |
 
 ## FAQ
 
@@ -203,13 +204,7 @@ Everdawn is free. You pay your AI provider, or use your subscription. `everdawn 
 
 ## Contributing
 
-Issues and pull requests are welcome. Before you open one:
-
-```bash
-npm run check && npm test       # without user namespaces: EVERDAWN_SKIP_SANDBOX=1 npm test
-```
-
-`src/` holds the program, `test/` the tests, `evals/` the measuring tasks, `demo/` the demos and `Everdawn-vault/` the design notes. A change to the gate or the sandbox needs a test that attacks it.
+Issues and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

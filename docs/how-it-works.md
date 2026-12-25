@@ -1,6 +1,6 @@
 # How it works
 
-[README](../README.md) · [Commands](commands.md) · [Configuration](configuration.md) · [How it works](how-it-works.md) · [Evaluation](evaluation.md)
+[README](../README.md) · [Commands](commands.md) · [Configuration](configuration.md) · [How it works](how-it-works.md) · [Threat model](threat-model.md) · [Extensions](extensions.md) · [Evaluation](evaluation.md)
 
 ## Security layers
 
@@ -43,4 +43,4 @@ Extensions add skills, lifecycle hooks and MCP servers, and are **untrusted unti
 - **Fenced**: skill text reaches the model as marked untrusted input with its origin shown.
 - **Sandboxed**: MCP servers and hooks run only inside the sandbox from verified, read-only copies; hooks can veto but never grant.
 
-See [06 - Extensibility](../Everdawn-vault/Stages/06%20-%20Extensibility.md) for the manifest format.
+How to write one: [extensions](extensions.md).

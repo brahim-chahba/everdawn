@@ -20,5 +20,12 @@ dist/
 .DS_Store
 Thumbs.db
 
-# Graphify working files
-.graphify_*
+# Python cache
+__pycache__/
+
+# Private notes and tools
+Everdawn-vault/
+demo/presentation/
+.obsidian/
+.graphify*
+graphify-out/
