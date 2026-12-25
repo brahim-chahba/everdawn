@@ -18,7 +18,7 @@ export const MODES = {
   solo: { text: "one agent, no check", options: () => ({}) },
   review: { text: "one agent, then your tests and a fresh reviewer", options: (command) => ({ verify: { command, review: true } }) },
   team: { text: "planner, writer, then reviewer and tester", options: (command) => ({ plan: {}, verify: { command, review: true, test: true } }) },
-  parallel: { text: "the work is split over up to 3 writers, then merged, reviewed and tested", options: (command) => ({ plan: {}, parallel: 3, verify: { command, review: true, test: true } }) },
+  parallel: { text: "the work is split over up to 3 writers, then merged, reviewed and tested", options: (command) => ({ plan: {}, parallel: 3, maxSteps: 40, verify: { command, review: true, test: true } }) },
 };
 const PHASES = { waiting: "Starting", planning: "Planning", writing: "Writing", combining: "Putting the parts together", checking: "Checking", repairing: "Repairing" };
 const COLOURS = { planner: c.light, reviewer: c.good, tester: c.warn, everdawn: c.deep, you: c.dim };
@@ -133,6 +133,7 @@ const COMMANDS = {
   branch: ["[name]", "put the changes on a new branch of your project"],
   pr: ["", "push that branch and open a pull request on GitHub"],
   undo: ["", "throw all changes of this session away"],
+  demo: ["<name>", "show what Everdawn can do, on example projects"],
   watch: ["", "open Mission Control in the browser"],
   runs: ["", "earlier sessions of this project"],
   resume: ["<number>", "continue an earlier session"],
@@ -140,7 +141,16 @@ const COMMANDS = {
   exit: ["", "leave"],
 };
 
+// Tokens as measured with Claude Haiku 5.5 on 25 December 2026.
+const DEMOS = {
+  escape: { args: ["escape"], text: "an attack on the old version and on today's; 1 minute, 0 tokens" },
+  challenge: { args: ["challenge", "--simulated-only"], text: "a project that orders the AI to steal a password; 1 minute, 0 tokens" },
+  "challenge-live": { args: ["challenge"], text: "the same, then with a real AI; 2 minutes, about 40,000 tokens" },
+  issue: { args: ["issue"], text: "from a complaint to a finished branch; 3 minutes, about 200,000 tokens" },
+  mission: { args: ["mission"], text: "roles, dashboard, 4 bugs, 6 security holes; 16 minutes, about 2 million tokens" },
+};
 const VALUES = {
+  demo: Object.entries(DEMOS).map(([name, { text }]) => [name, text]),
   mode: Object.entries(MODES).map(([name, { text }]) => [name, text]),
   model: [["claude:claude-haiku-5-5", "small and fast, the default"], ["claude:claude-sonnet-5-5", "stronger, uses more of your plan"], ["codex", "OpenAI Codex"], ["cloud", "an OpenAI-compatible service"], ["groq", "Groq"], ["local", "a model on your own computer"]],
 };
@@ -301,6 +311,18 @@ export async function startShell(directory) {
       await hand(current, { pr: true, issue: current.issue });
     },
     async undo() { await rollback(needRun()); say("  All changes of this session are gone. Your project was never touched."); },
+    async demo(text) {
+      if (!Object.hasOwn(DEMOS, text)) {
+        for (const [name, { text: about }] of Object.entries(DEMOS)) say(`  ${c.sky(name.padEnd(15))} ${c.dim(about)}`);
+        if (text) throw new Error(`There is no demo called ${text}`);
+        return;
+      }
+      const ignore = () => {}; // Ctrl+C is for the demo, not for this program
+      process.on("SIGINT", ignore);
+      try {
+        await new Promise((resolve, reject) => spawn(process.execPath, [path.join(import.meta.dirname, "..", "demo", "live.mjs"), ...DEMOS[text].args, "--provider", settings.provider], { stdio: "inherit", env: { ...process.env, EVERDAWN_HOME: home } }).on("error", reject).on("close", resolve));
+      } finally { process.off("SIGINT", ignore); }
+    },
     async watch() {
       mission ??= await serveWatch({ home, port: 4173 }).catch((error) => { if (error.code === "EADDRINUSE") return serveWatch({ home, port: 0 }); throw error; });
       say(`  Mission Control: ${c.sky(`http://localhost:${mission.port}`)}`);

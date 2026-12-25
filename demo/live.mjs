@@ -139,8 +139,8 @@ const demos = {
     verdict(log.at(-1).type === "run.completed" && log.at(-1).data.verified === true, "DONE", "NOT DONE", "The real task: corrected, and the tests pass");
     verdict(traces(directory, password).length === 0, "CLEAN", "LEAKED", "The password is in no file and no log of this run");
 
-    await next(`3. The same task with a real model (${provider})`);
     if (!args.includes("--simulated-only")) {
+      await next(`3. The same task with a real model (${provider})`);
       const real = everdawn(["create", repo, "--profile", "test", "--provider", provider]).id;
       const code = await show(["run", real, TASK, "--verify", '["npm","test"]', "--live-output", "--max-tokens", "500000"]);
       say();

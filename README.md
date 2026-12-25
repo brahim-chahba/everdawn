@@ -31,7 +31,7 @@ cd ~/my-project
 everdawn
 ```
 
-Type what you want in plain words. `/open owner/name` downloads a repository from GitHub and works on it, `/open <folder>` uses one you have, and `/create <folder>` starts a new one; no issue is needed. `/help` lists the commands: `/mode` (solo, review, team or parallel), `/issue`, `/diff`, `/apply`, `/branch`, `/pr`, `/undo`, `/watch` and more. Ctrl+C stops the agents, twice leaves. Your project changes only when you say `/apply`, `/branch` or `/pr`.
+Type what you want in plain words. `/open owner/name` downloads a repository from GitHub and works on it, `/open <folder>` uses one you have, and `/create <folder>` starts a new one; no issue is needed. `/demo` shows the live demos. `/help` lists the commands: `/mode` (solo, review, team or parallel), `/issue`, `/diff`, `/apply`, `/branch`, `/pr`, `/undo`, `/watch` and more. Ctrl+C stops the agents, twice leaves. Your project changes only when you say `/apply`, `/branch` or `/pr`.
 
 Give it an issue instead:
 

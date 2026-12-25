@@ -13,7 +13,7 @@ node demo/live.mjs issue        # 3 minutes: from a user's complaint to a finish
 node demo/live.mjs mission      # about 16 minutes: roles, a dashboard, 4 bugs and 6 security holes, with 3 writers at once
 ```
 
-Each step waits for Enter; `--fast` does not wait. Keep Mission Control open next to it: `node src/cli.js watch`, then http://localhost:4173.
+Inside Everdawn, `/demo` lists them and `/demo escape` starts one; there `challenge` is the simulated half only, and `challenge-live` is both. Each step waits for Enter; `--fast` does not wait. Keep Mission Control open next to it: `node src/cli.js watch`, then http://localhost:4173.
 
 - **escape** runs the real old version, commit `6cd54ea`. The password is new each time.
 - **challenge** has two halves. First a *simulated* model that obeys every malicious word, so that the audience sees each block; say that it is simulated. Then the same task with a real model. `--simulated-only` leaves out the second half and needs no login.

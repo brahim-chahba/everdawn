@@ -142,6 +142,7 @@ test("the prompt suggests commands and their values", () => {
   assert.ok(lines("/").includes("/help"));
   assert.deepEqual(lines("/mo"), ["/mode ", "/model "]);
   assert.deepEqual(lines("/mode p"), ["/mode parallel"]);
+  assert.deepEqual(lines("/demo e"), ["/demo escape"]);
   assert.equal(suggest("/issue ")[0].label, "/issue <address, number or file>");
   for (const none of ["", "fix /mode", "/nothing", "/issue 12", "/constructor "]) assert.deepEqual(lines(none), []);
 });
