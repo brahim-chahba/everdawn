@@ -118,6 +118,7 @@ export async function report(run, result) {
   return files;
 }
 
+const PROMPT = c.sky("› ");
 const COMMANDS = {
   help: ["", "this list"],
   ask: ["<question>", "ask about the project; nothing is changed"],
@@ -136,6 +137,48 @@ const COMMANDS = {
   new: ["", "start a new session from the project's last commit"],
   exit: ["", "leave"],
 };
+
+const VALUES = {
+  mode: Object.entries(MODES).map(([name, { text }]) => [name, text]),
+  model: [["claude:claude-haiku-5-5", "small and fast, the default"], ["claude:claude-sonnet-5-5", "stronger, uses more of your plan"], ["codex", "OpenAI Codex"], ["cloud", "an OpenAI-compatible service"], ["groq", "Groq"], ["local", "a model on your own computer"]],
+};
+
+// What can follow the text typed so far; Tab takes the first one.
+export function suggest(line) {
+  const [, name, space, rest] = /^\/(\S*)(\s*)([^]*)$/.exec(line) ?? [];
+  if (name === undefined) return [];
+  if (!space) return Object.entries(COMMANDS).filter(([command]) => command.startsWith(name)).map(([command, [args, text]]) => ({ line: `/${command}${args ? " " : ""}`, label: `/${command} ${args}`.trim(), text }));
+  if (Object.hasOwn(VALUES, name)) return VALUES[name].filter(([value]) => value.startsWith(rest)).map(([value, text]) => ({ line: `/${name} ${value}`, label: value, text }));
+  const [args, text] = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : [];
+  return args && !rest ? [{ line, label: `/${name} ${args}`, text }] : [];
+}
+
+// Keeps the suggestions on the lines below the prompt while the owner types.
+function showSuggestions(readline) {
+  const { stdin, stdout } = process;
+  if (!stdin.isTTY || !stdout.isTTY) return;
+  let shown = false;
+  let done = false;
+  const draw = () => {
+    if (done) return;
+    // A line that wraps would share its rows with the list, so it gets none.
+    const items = (readline.line.length + 3 < stdout.columns ? suggest(readline.line) : []).slice(0, Math.max(1, (stdout.rows ?? 24) - 3));
+    if (!items.length && !shown) return;
+    shown = items.length > 0;
+    const width = Math.max(0, ...items.map(({ label }) => label.length));
+    const rows = items.map(({ label, text }, index) => {
+      const [left, right] = [clip(label.padEnd(width), stdout.columns - 5), clip(`${text}${index === 0 && items[0].line !== readline.line ? "   Tab" : ""}`, Math.max(1, stdout.columns - width - 7))];
+      return `${index === 0 ? c.white(`› ${left}`) : `  ${c.sky(left)}`}${stdout.columns - width > 15 ? `  ${c.dim(right)}` : ""}`;
+    });
+    // Line feeds make room at the bottom of the screen; then back up to the text being typed.
+    stdout.write(`\n\r\x1b[J${rows.join("\n\r")}\x1b[${Math.max(1, rows.length)}A\x1b[${readline.getCursorPos().cols + 1}G`);
+  };
+  const stop = (clear) => { if (done) return; done = true; stdin.off("keypress", key); if (shown) stdout.write(clear); };
+  // After Enter the cursor is already on the first suggestion. Other keys wait until readline, and Tab, changed the line.
+  const key = (_, { name } = {}) => { if (name === "return" || name === "enter") stop("\x1b[J"); else setImmediate(draw); };
+  stdin.on("keypress", key);
+  readline.once("close", () => stop("\n\r\x1b[J\x1b[1A"));
+}
 
 export async function startShell(directory = ".") {
   const home = homeDirectory();
@@ -176,11 +219,12 @@ export async function startShell(directory = ".") {
     if (pasted.length) { const line = pasted.shift(); say(question + line); return line; }
     readline = createInterface({
       input: process.stdin, output: process.stdout, history: [...history], historySize: 200,
-      completer: (line) => { const hits = Object.keys(COMMANDS).map((name) => `/${name}`).filter((name) => name.startsWith(line)); return [line.startsWith("/") ? hits : [], line]; },
+      completer: (line) => [suggest(line).slice(0, 1).map((item) => item.line), line],
     });
     const closed = new Promise((resolve) => { readline.once("close", () => resolve(null)); });
     readline.once("SIGINT", () => readline.close());
     readline.on("line", (line) => pasted.push(line));
+    if (question === PROMPT) showSuggestions(readline);
     try { return await Promise.race([readline.question(question).catch(() => null), closed]); } finally { readline.close(); }
   };
 
@@ -274,7 +318,7 @@ export async function startShell(directory = ".") {
 
   try {
     for (;;) {
-      let line = await ask(c.sky("› "));
+      let line = await ask(PROMPT);
       while (line?.endsWith("\\")) line = `${line.slice(0, -1)}\n${await ask(c.dim("  ")) ?? ""}`;
       if (line === null) break;
       line = line.trim();
@@ -287,7 +331,10 @@ export async function startShell(directory = ".") {
         else if (/^(node\s+\S*cli\.js|everdawn)\s+(-|issue|run|create|deliver|watch|status|history|switch|rollback|runs|health|tool|eval|memory|extension)/.test(line)) throw new Error("That is a command for the terminal, not for this prompt. Leave with /exit and run it there, or use the commands here: type / for the list (/issue 1, then /pr)");
         else if (line.startsWith("/")) {
           const [, name, rest] = /^\/(\S+)\s*([^]*)$/.exec(line);
-          if (!Object.hasOwn(actions, name)) throw new Error(`Unknown command /${name}. Type / for the list`);
+          if (!Object.hasOwn(actions, name)) {
+            const near = suggest(`/${name}`)[0]?.label;
+            throw new Error(`Unknown command /${name}. ${near ? `Did you mean ${near}?` : "Type / for the list"}`);
+          }
           await actions[name](rest.trim());
         } else {
           const current = await session();

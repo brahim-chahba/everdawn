@@ -9,7 +9,7 @@ import { runAgent } from "../src/agent.js";
 import { deliver } from "../src/deliver.js";
 import { detectTests, issueTask, loadIssue } from "../src/issue.js";
 import { clean, wrap } from "../src/screen.js";
-import { MODES } from "../src/shell.js";
+import { MODES, suggest } from "../src/shell.js";
 import { ToolRunner } from "../src/tools.js";
 import { createRun } from "../src/workspace.js";
 
@@ -135,4 +135,13 @@ test("a terminal command typed at the prompt is explained, not given to the agen
   const { stdout } = spawnSync(process.execPath, ["-e", shell], { encoding: "utf8", input: "node src/cli.js issue 1 --pr\n/exit\n", env: { ...process.env, EVERDAWN_HOME: home }, timeout: 20_000 });
   assert.match(stdout, /command for the terminal/);
   assert.doesNotMatch(stdout, /This session is kept/); // no run was started
+});
+
+test("the prompt suggests commands and their values", () => {
+  const lines = (typed) => suggest(typed).map(({ line }) => line);
+  assert.ok(lines("/").includes("/help"));
+  assert.deepEqual(lines("/mo"), ["/mode ", "/model "]);
+  assert.deepEqual(lines("/mode p"), ["/mode parallel"]);
+  assert.equal(suggest("/issue ")[0].label, "/issue <address, number or file>");
+  for (const none of ["", "fix /mode", "/nothing", "/issue 12", "/constructor "]) assert.deepEqual(lines(none), []);
 });
