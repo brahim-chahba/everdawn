@@ -38,6 +38,12 @@ async function dead(holder) {
   return !alive(holder.pid) || await startTime(holder.pid) !== holder.start;
 }
 
+// Is somebody still working under this lock? A lock left behind by a killed process does not count.
+export async function held(file) {
+  const holder = await owner(file);
+  return Boolean(holder) && !await dead(holder);
+}
+
 // The lock appears with its content in one step, so nobody ever sees a lock without an owner.
 async function create(file, content) {
   const draft = `${file}.${randomBytes(6).toString("hex")}`;

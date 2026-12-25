@@ -10,7 +10,7 @@ export function validateParts(steps) {
   return steps.map((step, index) => {
     const number = index + 1;
     const text = typeof step?.text === "string" ? step.text.trim() : "";
-    if (!text || text.length > 1_500) throw new Error(`Invalid plan: part ${number} needs text of 1 to 1500 characters`);
+    if (!text || text.length > 4_000) throw new Error(`Invalid plan: part ${number} needs text of 1 to 4000 characters and has ${text.length}; name the documents instead of repeating them`);
     const files = step.files ?? [];
     if (!Array.isArray(files) || files.length === 0 || files.length > 30 || files.some((file) => typeof file !== "string" || !file.trim())) throw new Error(`Invalid plan: part ${number} needs "files", the files it creates or changes`);
     const after = step.after ?? [];

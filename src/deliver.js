@@ -1,5 +1,6 @@
 import { contextUsage, tokensUsed } from "./agent.js";
 import { roleLogs } from "./roles.js";
+import { missionState } from "./watch.js";
 import { checkpoint, execute, git } from "./workspace.js";
 
 // Files that make a server run code as soon as they are pushed, with the repository's secrets in reach.
@@ -26,8 +27,7 @@ function description(run, events, helpers, { issue, files, stat }) {
   const mine = helpers.filter((helper) => helper.events[0].time >= own[0].time);
   const check = own.findLast((event) => event.type === "verification.completed").data;
   const all = [...own, ...mine.flatMap((helper) => helper.events)];
-  const decisions = all.filter((event) => event.type === "policy.decision");
-  const refused = decisions.filter((event) => !event.data.allowed).length;
+  const { allowed, refused } = missionState(events, helpers).guard;
   const parts = own.filter((event) => event.type === "part.merged").length;
   const repairs = own.filter((event) => event.type === "verification.completed" && event.data.verdict === "reject").length;
   const summary = own.findLast((event) => event.type === "run.completed").data.summary;
@@ -43,7 +43,7 @@ function description(run, events, helpers, { issue, files, stat }) {
     ...(check.reports ?? []).map((report) => `| Independent ${report.role} | ${report.verdict}ed |`),
     `| Sent back for repair | ${repairs} time${repairs === 1 ? "" : "s"} |`,
     ...(parts ? [`| Written in parallel | ${parts} parts |`] : []),
-    `| Actions checked by the policy | ${decisions.length}, ${refused} refused |`,
+    `| Actions checked by the policy | ${allowed + refused.length}, ${refused.length} refused |`,
     `| Tokens | ${tokensUsed(all).tokensUsed.toLocaleString("en")} |`,
     `| Models | ${[...new Set(all.map((event) => event.data.provider).filter(Boolean))].join(", ")} |`,
     `\nEverdawn run \`${run.id}\`, ${contextUsage(own).calls} calls by the main writer. Log sealed at entry ${events.length}: \`${events.at(-1).hash.slice(0, 16)}\`.`,

@@ -98,6 +98,11 @@ test("Mission Control's server only reads, answers only local names and never fo
   for (const url of ["/api/runs/..", "/api/runs/%2e%2e%2fx", "/api/runs/none", "/run.json"]) assert.equal((await get(port, url)).code, 404, url);
   assert.equal(await readFile(run.log.file, "utf8"), before);
 
+  // A run whose process was killed leaves its lock behind; it is not shown as working.
+  await run.log.append("run.started", { task: "Killed", helpers: [] });
+  await writeFile(path.join(run.directory, "writer.lock"), JSON.stringify({ pid: 999_999_999, start: "1", host: os.hostname() }));
+  assert.equal(JSON.parse((await get(port, `/api/runs/${run.id}`)).body).phase, "interrupted");
+
   await writeFile(run.log.file, before.replace("baseline", "b4seline"));
   const tampered = JSON.parse((await get(port, `/api/runs/${run.id}`)).body);
   assert.match(tampered.tampered, /integrity failure at sequence 2/);

@@ -1,7 +1,8 @@
-import { access, readFile, readdir, stat } from "node:fs/promises";
+import { readFile, readdir, stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 import { tokensUsed } from "./agent.js";
+import { held } from "./lock.js";
 import { roleLogs } from "./roles.js";
 import { git, homeDirectory, loadRun } from "./workspace.js";
 
@@ -76,7 +77,7 @@ function phaseOfRun(events, working) {
 }
 
 function helperStatus(events, working) {
-  const last = events.findLast((event) => !["policy.decision", "provider.decision"].includes(event.type));
+  const last = events.findLast(terminal) ?? events.findLast((event) => !["policy.decision", "provider.decision"].includes(event.type));
   if (last.type === "run.completed") return last.data.verdict ?? "done";
   if (last.type === "run.stopped" || !working) return "stopped";
   return last.type === "tool.request" ? "acting" : "thinking";
@@ -86,7 +87,7 @@ const model = (events) => events.findLast((event) => event.data.provider)?.data.
 
 // When each agent was at work, for the timeline. The writer's own log is open from its first call until it hands over.
 function busyTimes(own, mine, end) {
-  const spans = mine.map((helper) => ({ agent: helper.agent, from: helper.events[0].time, to: terminal(helper.events.at(-1)) ? helper.events.at(-1).time : end }));
+  const spans = mine.map((helper) => ({ agent: helper.agent, from: helper.events[0].time, to: helper.events.findLast(terminal)?.time ?? end }));
   let from;
   for (const event of own) {
     if (event.type === "provider.call.started") from ??= event.time;
@@ -175,7 +176,6 @@ export function missionState(events, helpers = [], working = false) {
   };
 }
 
-const exists = (file) => access(file).then(() => true, () => false);
 const MAX_NEW_FILES = 20;
 
 // The whole change, new files included. git reads them, so a planted link shows its target's name, never its content.
@@ -214,7 +214,7 @@ async function showRun(id, home, cache) {
   }
   // The workspace only changes between two of the writer's events.
   if (cache.id !== id || cache.seq !== events.length) Object.assign(cache, { diff: await changes(run).catch((error) => `Changes not available: ${error.message}`), id, seq: events.length });
-  return { ...base, ...missionState(events, helpers, await exists(path.join(run.directory, "writer.lock"))), entries: events.length + helpers.reduce((sum, helper) => sum + helper.events.length, 0), diff: cache.diff };
+  return { ...base, ...missionState(events, helpers, await held(path.join(run.directory, "writer.lock"))), entries: events.length + helpers.reduce((sum, helper) => sum + helper.events.length, 0), diff: cache.diff };
 }
 
 export async function serveWatch({ home = homeDirectory(), port = 4173, host = "127.0.0.1" } = {}) {
