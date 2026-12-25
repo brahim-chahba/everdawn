@@ -10,20 +10,22 @@ import { git, homeDirectory, loadRun } from "./workspace.js";
 
 const clip = (text, max = 240) => (text.length > max ? `${text.slice(0, max)}…` : text);
 const oneLine = (text) => clip(String(text ?? "").replace(/\s+/g, " ").trim());
-const VERBS = { list: "Lists files", search: "Searches for", read: "Reads", write: "Writes", patch: "Edits", exec: "Runs", test: "Runs tests:", diff: "Looks at its changes", history: "Reads the history", mcp: "Uses extension" };
+const VERBS = { list: "Lists files", search: "Searches for", read: "Reads", write: "Writes", patch: "Edits", exec: "Runs", test: "Runs", diff: "Looks at its changes", history: "Reads the history", mcp: "Uses extension" };
 // Written by Everdawn itself, not by an agent.
-const HARNESS = new Set(["run.started", "verification.completed", "planning.failed", "provider.switch", "run.stopped"]);
+const HARNESS = new Set(["run.started", "verification.completed", "planning.failed", "provider.switch", "run.stopped", "part.started", "part.merged", "part.conflict", "part.failed", "run.delivered"]);
+// Not a refusal by the policy, but the same guard: a path that leaves the workspace.
+const ESCAPE = /^(Path escapes workspace|Path must be relative|Path targets git metadata|Symlink path denied)/;
 const terminal = (event) => ["run.completed", "run.stopped"].includes(event.type);
 
 function action({ tool, args = {} }) {
-  const target = args.query ?? args.path ?? args.paths?.join(", ") ?? (Array.isArray(args.command) ? args.command.join(" ") : undefined) ?? args.server ?? "";
+  const target = tool === "diff" ? "" : args.query ?? args.path ?? args.paths?.join(", ") ?? (Array.isArray(args.command) ? args.command.join(" ") : undefined) ?? args.server ?? "";
   return oneLine(`${VERBS[tool] ?? tool} ${target === "." ? "" : target}`);
 }
 
 // One sentence per event worth showing; null for the rest.
-function sentence({ type, data }) {
+export function sentence({ type, data }) {
   switch (type) {
-    case "run.started": return ["start", `New task: ${oneLine(data.task)}`];
+    case "run.started": return ["start", `New task: ${oneLine(data.title ?? data.task)}`];
     case "tool.request": return ["act", action(data)];
     case "tool.result": {
       const { code, stopReason } = data.result ?? {};
@@ -31,8 +33,13 @@ function sentence({ type, data }) {
       return ["warn", `Command failed: ${stopReason === "exit" ? `code ${code}` : stopReason}`];
     }
     case "policy.decision": return data.allowed ? null : ["refused", `Refused ${data.tool}: ${oneLine(data.reason)}`];
-    case "tool.error": return ["warn", `Not done: ${oneLine(data.error)}`];
-    case "plan.updated": return data.planner ? null : ["plan", `Plan: ${data.steps.filter((step) => step.status === "done").length} of ${data.steps.length} steps done`];
+    case "tool.error": return ESCAPE.test(data.error) ? ["refused", `Blocked ${data.tool}: ${oneLine(data.error)}`] : ["warn", `Not done: ${oneLine(data.error)}`];
+    case "plan.updated": return data.planner || data.parallel ? null : ["plan", `Plan: ${data.steps.filter((step) => step.status === "done").length} of ${data.steps.length} steps done`];
+    case "part.started": return ["plan", `Part ${data.part}${data.again ? ", again" : ""}: ${oneLine(data.text)}`];
+    case "part.merged": return ["accept", `Part ${data.part} merged: ${data.files.length ? oneLine(data.files.join(", ")) : "no files changed"}`];
+    case "part.conflict": return ["warn", `Part ${data.part} collides in ${oneLine(data.files.join(", "))}: written again on the merged work`];
+    case "part.failed": return ["warn", `Part ${data.part} not finished: ${oneLine(data.error)}`];
+    case "run.delivered": return ["accept", data.url ? `Pull request: ${data.url}` : `Branch ready: ${data.branch}`];
     case "planning.failed": return ["warn", `No plan: ${oneLine(data.error)}`];
     case "provider.call.failed": return ["warn", `Model call failed: ${oneLine(data.error)}`];
     case "provider.switch": return ["switch", `Model changed from ${data.from} to ${data.to}`];
@@ -43,7 +50,7 @@ function sentence({ type, data }) {
       return ["warn", `Check not finished: ${oneLine(data.error ?? data.stopped)}`];
     }
     case "run.completed": {
-      if (data.steps) return ["plan", `Plan ready: ${data.steps.length} steps`];
+      if (data.steps) return ["plan", data.steps[0].files ? `Work split into ${data.steps.length} parts` : `Plan ready: ${data.steps.length} steps`];
       if (data.verdict) return data.verdict === "accept" ? ["accept", "Accepts the work"] : ["reject", `Rejects: ${oneLine(data.defects?.[0])}`];
       return ["accept", "Finished"];
     }
@@ -58,14 +65,14 @@ function phaseOfRun(events, working) {
   for (const { type, data } of events) {
     if (type === "run.started") phase = "writing";
     else if (type === "checkpoint.created" && data.reason === "plan") phase = "planning";
-    else if (type === "plan.updated" || type === "planning.failed") phase = "writing";
-    else if (type === "provider.call.started" && phase !== "repairing") phase = "writing";
+    else if (type === "parts.finished") phase = "combining";
+    else if (["plan.updated", "planning.failed", "provider.call.started"].includes(type) && !["repairing", "combining"].includes(phase)) phase = "writing";
     else if (type === "provider.decision" && data.decision.kind === "final") phase = "checking";
     else if (type === "verification.completed" && data.verdict === "reject") phase = "repairing";
     else if (type === "run.completed") phase = data.verified ? "accepted" : "finished";
     else if (type === "run.stopped") phase = "failed";
   }
-  return ["planning", "writing", "checking", "repairing"].includes(phase) && !working ? "interrupted" : phase;
+  return ["planning", "writing", "combining", "checking", "repairing"].includes(phase) && !working ? "interrupted" : phase;
 }
 
 function helperStatus(events, working) {
@@ -76,6 +83,18 @@ function helperStatus(events, working) {
 }
 
 const model = (events) => events.findLast((event) => event.data.provider)?.data.provider ?? null;
+
+// When each agent was at work, for the timeline. The writer's own log is open from its first call until it hands over.
+function busyTimes(own, mine, end) {
+  const spans = mine.map((helper) => ({ agent: helper.agent, from: helper.events[0].time, to: terminal(helper.events.at(-1)) ? helper.events.at(-1).time : end }));
+  let from;
+  for (const event of own) {
+    if (event.type === "provider.call.started") from ??= event.time;
+    else if (from && (terminal(event) || (event.type === "provider.decision" && event.data.decision.kind === "final"))) { spans.push({ agent: "writer", from, to: event.time }); from = undefined; }
+  }
+  if (from) spans.push({ agent: "writer", from, to: end });
+  return spans;
+}
 
 // Pure: the whole screen for one run. `helpers` are the logs of planner, reviewer and tester.
 export function missionState(events, helpers = [], working = false) {
@@ -102,6 +121,12 @@ export function missionState(events, helpers = [], working = false) {
   }
   stream.sort((a, b) => a.time.localeCompare(b.time));
 
+  const split = own.findLast((event) => event.type === "parts.started")?.data.parts ?? [];
+  const parts = split.map((part, index) => {
+    const last = own.findLast((event) => event.type.startsWith("part.") && event.data.part === index + 1);
+    return { ...part, number: index + 1, status: { "part.started": "writing", "part.merged": "merged", "part.conflict": "waiting", "part.failed": "failed" }[last?.type] ?? "waiting" };
+  });
+
   const card = (role) => {
     const logs = role === "writer" ? [own] : mine.filter((helper) => helper.agent === role).sort((a, b) => a.events[0].time.localeCompare(b.events[0].time)).map((helper) => helper.events);
     const latest = logs.at(-1);
@@ -110,7 +135,7 @@ export function missionState(events, helpers = [], working = false) {
       const last = own.findLast((event) => ["tool.request", "provider.call.started"].includes(event.type));
       if (["accepted", "finished"].includes(phase)) status = "done";
       else if (["failed", "interrupted"].includes(phase)) status = "stopped";
-      else if (["writing", "repairing"].includes(phase)) status = own.at(-1) === last && last.type === "tool.request" ? "acting" : "thinking";
+      else if (["writing", "combining", "repairing"].includes(phase) && !(phase === "writing" && parts.length)) status = own.at(-1) === last && last.type === "tool.request" ? "acting" : "thinking";
     } else if (latest) status = helperStatus(latest, working);
     return {
       role, status, model: latest ? model(latest) : null,
@@ -119,19 +144,26 @@ export function missionState(events, helpers = [], working = false) {
       tokens: logs.reduce((sum, log) => sum + tokensUsed(log).tokensUsed, 0),
     };
   };
-  const agents = ["planner", "writer", "reviewer", "tester"].filter((role) => role === "writer" || expected.includes(role)).map(card);
+  const agents = ["planner", ...parts.map((part) => `writer-${part.number}`), "writer", "reviewer", "tester"].filter((role) => role.startsWith("writer") || expected.includes(role)).map(card);
+  parts.forEach((part) => { // a finished copy is not merged work yet
+    const agent = agents.find(({ role }) => role === `writer-${part.number}`);
+    agent.part = part;
+    if (["merged", "failed", "waiting"].includes(part.status)) agent.status = { merged: "done", failed: "stopped", waiting: "waiting" }[part.status];
+  });
 
   const everything = [...own, ...mine.flatMap((helper) => helper.events)];
   const checks = own.filter((event) => event.type === "verification.completed").map(({ data }) => ({ verdict: data.verdict, by: data.source, tests: data.tests && { command: data.tests.command.join(" "), passed: data.tests.code === 0 }, defects: data.defects ?? [] }));
   const end = own.findLast(terminal);
   const stop = phase === "failed" ? end.data.error ?? end.data.reason : phase === "interrupted" ? own.findLast((event) => event.data.error)?.data.error : undefined;
   return {
-    task: own[0]?.data.task ?? null, phase, started: began || null,
+    task: own[0]?.data.title ?? own[0]?.data.task ?? null, phase, started: began || null,
     ended: ["accepted", "finished", "failed"].includes(phase) ? end.time : null,
     lastEvent: stream.at(-1)?.time ?? null,
     tokens: agents.reduce((sum, agent) => sum + agent.tokens, 0),
     estimated: tokensUsed(everything).estimatedCalls > 0,
-    agents, checks, repairs: checks.filter((check) => check.verdict === "reject").length,
+    agents, checks, parts, spans: busyTimes(own, mine, stream.at(-1)?.time ?? began),
+    delivered: own.findLast((event) => event.type === "run.delivered")?.data,
+    repairs: checks.filter((check) => check.verdict === "reject").length,
     plan: own.findLast((event) => event.type === "plan.updated")?.data.steps ?? [],
     guard: {
       allowed: everything.filter((event) => event.type === "policy.decision" && event.data.allowed).length,
@@ -158,13 +190,13 @@ async function changes(run) {
   return clip([tracked, ...added, hidden > 0 ? `… and ${hidden} more new files` : ""].filter(Boolean).join("\n"), 60_000);
 }
 
-async function listRuns(home) {
+export async function listRuns(home) {
   let ids = [];
   try { ids = await readdir(path.join(home, "runs")); } catch (error) { if (error.code !== "ENOENT") throw error; }
   const runs = await Promise.all(ids.map(async (id) => {
     try {
       const [{ mtimeMs }, text] = await Promise.all([stat(path.join(home, "runs", id, "events.jsonl")), readFile(path.join(home, "runs", id, "run.json"), "utf8")]);
-      return { id, project: path.basename(JSON.parse(text).source), changed: mtimeMs };
+      return { id, project: path.basename(JSON.parse(text).source), source: JSON.parse(text).source, changed: mtimeMs };
     } catch { return null; } // being created, or not a run
   }));
   return runs.filter(Boolean).sort((a, b) => b.changed - a.changed);
@@ -201,7 +233,7 @@ export async function serveWatch({ home = homeDirectory(), port = 4173, host = "
     try {
       if (request.url === "/") return send(200, "text/html; charset=utf-8", page);
       const runs = await listRuns(home);
-      if (request.url === "/api/runs") return json(200, runs);
+      if (request.url === "/api/runs") return json(200, runs.map(({ source, ...item }) => item));
       const id = request.url.match(/^\/api\/runs\/([\w-]+)$/)?.[1];
       if (!runs.some((run) => run.id === id)) return json(404, { error: "No such run" });
       return json(200, await showRun(id, home, cache));

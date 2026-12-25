@@ -39,8 +39,8 @@ const DECISION_SCHEMA = {
       type: ["array", "null"],
       items: {
         type: "object",
-        properties: { text: { type: "string" }, status: { type: "string", enum: ["pending", "in_progress", "done"] } },
-        required: ["text", "status"],
+        properties: { text: { type: "string" }, status: { type: "string", enum: ["pending", "in_progress", "done"] }, files: { type: ["array", "null"], items: text }, after: { type: ["array", "null"], items: { type: "number" } } },
+        required: ["text", "status", "files", "after"],
         additionalProperties: false,
       },
     },
@@ -139,6 +139,8 @@ async function claude(prompt, workspace, loadSdk = () => import("@anthropic-ai/c
     if (message.type === "result") {
       const usage = message.usage; // here cached tokens are counted apart from input_tokens
       if (usage) report(onUsage, usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0), usage.output_tokens);
+      // It tried one of its built-in tools, which are all switched off here; asked again, it answers in JSON.
+      if (message.subtype === "error_max_turns") throw new Error("The model called a tool of its own; the reply must be one JSON object in plain text");
       if (message.subtype !== "success" || message.is_error) throw new Error(message.result ?? message.subtype);
       result = message.result;
     }

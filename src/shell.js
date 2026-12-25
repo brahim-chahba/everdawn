@@ -1,0 +1,313 @@
+import { spawn } from "node:child_process";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { createInterface } from "node:readline/promises";
+import { runAgent } from "./agent.js";
+import { deliver } from "./deliver.js";
+import { detectTests, issueTask, loadIssue } from "./issue.js";
+import { withLock } from "./lock.js";
+import { assertProvider } from "./providers.js";
+import { roleLogs } from "./roles.js";
+import { c, clean, sunrise, wrap } from "./screen.js";
+import { ToolRunner } from "./tools.js";
+import { listRuns, missionState, sentence, serveWatch } from "./watch.js";
+import { createRun, currentProvider, git, homeDirectory, loadRun, rollback, switchProvider } from "./workspace.js";
+
+// The ways of working, from the cheapest to the most thorough.
+export const MODES = {
+  solo: { text: "one agent, no check", options: () => ({}) },
+  review: { text: "one agent, then your tests and a fresh reviewer", options: (command) => ({ verify: { command, review: true } }) },
+  team: { text: "planner, writer, then reviewer and tester", options: (command) => ({ plan: {}, verify: { command, review: true, test: true } }) },
+  parallel: { text: "the work is split over up to 3 writers, then merged, reviewed and tested", options: (command) => ({ plan: {}, parallel: 3, verify: { command, review: true, test: true } }) },
+};
+const PHASES = { waiting: "Starting", planning: "Planning", writing: "Writing", combining: "Putting the parts together", checking: "Checking", repairing: "Repairing" };
+const COLOURS = { planner: c.light, reviewer: c.good, tester: c.warn, everdawn: c.deep, you: c.dim };
+const named = (agent) => agent.replace("-", " ").replace(/^./, (letter) => letter.toUpperCase());
+const TONES = { accept: c.good, reject: c.bad, refused: c.bad, warn: c.warn, plan: c.light };
+const minutes = (ms) => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
+const clip = (text, max) => (text.length > max ? `${text.slice(0, Math.max(1, max - 1))}…` : text);
+const say = (text = "") => process.stdout.write(`${text}\n`);
+
+// Prints what every agent does as its event log grows, with one moving line below, until `work` ends.
+export async function follow(run, work) {
+  const live = Boolean(process.stdout.isTTY);
+  const seen = new Map([[run.id, (await run.log.read()).length], ...(await roleLogs(run)).map(({ id, events }) => [id, events.length])]);
+  const startedAt = Date.now();
+  let state = { phase: "waiting", agents: [], tokens: 0 };
+  let finished = false;
+  let turn = 0;
+  const wipe = () => { if (live) process.stdout.write("\r\x1b[2K"); };
+  const update = async () => {
+    const [events, helpers] = [await run.log.read(), await roleLogs(run)];
+    const lines = [];
+    for (const { id, agent, events: list } of [{ id: run.id, agent: "writer", events }, ...helpers]) {
+      for (const event of list.slice(seen.get(id) ?? 0)) {
+        const line = sentence(event);
+        const own = id === run.id && /^(run\.(started|stopped|delivered)|verification|planning|part|provider\.switch)/.test(event.type);
+        if (line && event.type !== "run.started") lines.push({ time: event.time, agent: own ? "everdawn" : agent, line });
+      }
+      seen.set(id, list.length);
+    }
+    wipe();
+    lines.sort((a, b) => a.time.localeCompare(b.time));
+    for (const { agent, line: [kind, text] } of lines) say(`  ${(COLOURS[agent] ?? c.sky)(named(agent).padEnd(9))} ${(TONES[kind] ?? String)(clip(clean(text), (process.stdout.columns ?? 100) - 13))}`);
+    state = missionState(events, helpers, true);
+  };
+  const spin = () => {
+    if (!live) return;
+    turn += 1;
+    const busy = state.agents.filter(({ status }) => ["thinking", "acting"].includes(status)).map(({ role }) => named(role)).join(", ");
+    const text = [PHASES[state.phase] ?? "Finishing", busy, minutes(Date.now() - startedAt), `${Math.round(state.tokens / 1000)}k tokens`, "Ctrl+C stops"].filter(Boolean).join("  ·  ");
+    process.stdout.write(`\r\x1b[2K  ${c.sky("▁▂▃▄▅▆▇█▇▆▅▄▃▂"[turn % 14])} ${c.dim(text.slice(0, (process.stdout.columns ?? 80) - 5))}`);
+  };
+  const watching = (async () => {
+    // A problem with the log ends the run itself; showing progress must not hide that error.
+    while (!finished) { await update().catch(() => {}); spin(); await new Promise((resolve) => setTimeout(resolve, 250)); }
+  })();
+  try { return await work; } finally {
+    finished = true;
+    await watching;
+    await update().catch(() => {});
+    wipe();
+  }
+}
+
+// One task with live output. Ctrl+C stops the agents, not the program.
+export async function perform(run, task, options) {
+  const controller = new AbortController();
+  const interrupt = () => {
+    if (controller.signal.aborted) process.exit(130); // asked twice: do not wait for the running command
+    controller.abort();
+    say(c.warn("\n  Stopping after the current step. Ctrl+C again leaves at once."));
+  };
+  process.on("SIGINT", interrupt);
+  // Keys pressed meanwhile must not end up in the output; only Ctrl+C counts.
+  const { stdin } = process;
+  const keys = (data) => { if (data.includes(3)) interrupt(); };
+  if (stdin.isTTY) stdin.setRawMode(true).on("data", keys).resume();
+  try {
+    const work = withLock(path.join(run.directory, "writer.lock"), () => runAgent(run, new ToolRunner(run), task, { maxSteps: 30, ...options, signal: controller.signal }), { wait: 0, purpose: "This run" });
+    return await follow(run, work);
+  } finally {
+    process.off("SIGINT", interrupt);
+    if (stdin.isTTY) stdin.off("data", keys).pause().setRawMode(false);
+  }
+}
+
+async function changedFiles(run) {
+  await git(run.workspace, ["add", "--all", "--intent-to-add"]);
+  const text = await git(run.workspace, ["diff", "--numstat", "HEAD"]);
+  await git(run.workspace, ["reset", "--quiet", "--mixed", "HEAD"]);
+  return text.split("\n").filter(Boolean).map((line) => { const [added, removed, ...name] = line.split("\t"); return { added, removed, name: name.join("\t") }; });
+}
+
+export async function report(run, result) {
+  const files = await changedFiles(run);
+  const state = missionState(await run.log.read(), await roleLogs(run), false);
+  say();
+  if (result.verified) {
+    const last = state.checks.at(-1);
+    say(`  ${c.good("✔ Checked and accepted")} ${c.dim([last.tests && `your tests pass (${last.tests.command})`, last.by !== "tests" && `accepted by ${last.by}`, state.repairs && `after ${state.repairs} repair${state.repairs > 1 ? "s" : ""}`].filter(Boolean).join(", "))}`);
+  } else if (result.stopped) say(`  ${c.bad("✖ Not accepted")} ${c.dim(clean(result.stopped))}${(result.defects ?? []).slice(0, 5).map((defect) => `\n${wrap(clip(clean(defect).split("\n")[0], 300), "    ")}`).join("")}`);
+  else say(`  ${c.light("● Finished")} ${c.dim("not checked")}`);
+  if (result.summary) say(`\n${wrap(result.summary)}\n`);
+  for (const { added, removed, name } of files.slice(0, 25)) say(`    ${c.good(`+${added}`.padStart(5))} ${c.bad(`-${removed}`.padStart(5))}  ${clean(name)}`);
+  if (files.length > 25) say(c.dim(`    … and ${files.length - 25} more`));
+  say(c.dim(`\n  ${minutes(Date.parse(state.ended ?? state.lastEvent) - Date.parse(state.started))} min, ${state.estimated ? "about " : ""}${state.tokens.toLocaleString("en")} tokens, ${state.guard.allowed + state.guard.refused.length} actions checked, ${state.guard.refused.length} refused`));
+  return files;
+}
+
+const COMMANDS = {
+  help: ["", "this list"],
+  ask: ["<question>", "ask about the project; nothing is changed"],
+  mode: ["[solo|review|team|parallel]", "how many agents work, and who checks"],
+  model: ["[provider:model]", "which AI does the work"],
+  tests: ["[command]", "the command that must pass, for example npm test"],
+  issue: ["<address, number or file>", "solve an issue and prepare a branch"],
+  diff: ["", "what changed so far"],
+  apply: ["", "put the changes into your project's files"],
+  branch: ["[name]", "put the changes on a new branch of your project"],
+  pr: ["", "push that branch and open a pull request on GitHub"],
+  undo: ["", "throw all changes of this session away"],
+  watch: ["", "open Mission Control in the browser"],
+  runs: ["", "earlier sessions of this project"],
+  resume: ["<number>", "continue an earlier session"],
+  new: ["", "start a new session from the project's last commit"],
+  exit: ["", "leave"],
+};
+
+export async function startShell(directory = ".") {
+  const home = homeDirectory();
+  await mkdir(home, { recursive: true });
+  const settingsFile = path.join(home, "shell.json");
+  const stored = await readFile(settingsFile, "utf8").then(JSON.parse, () => null);
+  const settings = { provider: process.env.EVERDAWN_PROVIDER ?? "claude:claude-haiku-5-5", mode: "review", ...stored };
+  if (!MODES[settings.mode]) settings.mode = "review";
+  const remember = () => writeFile(settingsFile, `${JSON.stringify(settings, null, 2)}\n`);
+
+  await sunrise({ animate: !stored || process.env.EVERDAWN_ANIMATE === "1" });
+  say(`\n  ${c.white("The AI proposes. Everdawn decides.")}\n`);
+
+  let project;
+  try { project = await git(directory, ["rev-parse", "--show-toplevel"]); await git(project, ["rev-parse", "HEAD"]); } catch {
+    throw new Error("Start Everdawn inside a git project that has at least one commit");
+  }
+  let run;
+  let command = await detectTests(project);
+  let mission;
+  if (!stored) await remember();
+  const shown = () => `${c.dim("  project")} ${path.basename(project)}   ${c.dim("model")} ${settings.provider}   ${c.dim("mode")} ${settings.mode}   ${c.dim("tests")} ${command ? command.join(" ") : "none"}`;
+  say(shown());
+  const dirty = await git(project, ["status", "--short"]);
+  if (dirty) say(c.warn("  You have uncommitted changes. The agents work from your last commit and will not see them."));
+  say(c.dim("  Describe a change in your own words, or type / for commands. The agents work on a private copy.\n"));
+
+  const session = async () => {
+    if (!run) run = await createRun(project, "test", settings.provider, home);
+    else if (await currentProvider(run) !== settings.provider) await withLock(path.join(run.directory, "writer.lock"), () => switchProvider(run, settings.provider), { wait: 0, purpose: "This run" });
+    return run;
+  };
+  const needRun = () => { if (!run) throw new Error("Nothing has been done in this session yet"); return run; };
+  let readline;
+  const history = [];
+  const pasted = []; // lines that arrived together with the one being read
+  const ask = async (question) => {
+    if (pasted.length) { const line = pasted.shift(); say(question + line); return line; }
+    readline = createInterface({
+      input: process.stdin, output: process.stdout, history: [...history], historySize: 200,
+      completer: (line) => { const hits = Object.keys(COMMANDS).map((name) => `/${name}`).filter((name) => name.startsWith(line)); return [line.startsWith("/") ? hits : [], line]; },
+    });
+    const closed = new Promise((resolve) => { readline.once("close", () => resolve(null)); });
+    readline.once("SIGINT", () => readline.close());
+    readline.on("line", (line) => pasted.push(line));
+    try { return await Promise.race([readline.question(question).catch(() => null), closed]); } finally { readline.close(); }
+  };
+
+  const actions = {
+    help: () => { for (const [name, [args, text]] of Object.entries(COMMANDS)) say(`  ${c.sky(`/${name}`.padEnd(8))} ${c.light(args.padEnd(30))} ${c.dim(text)}`); },
+    async ask(text) {
+      if (!text) throw new Error("Add your question: /ask how are prices calculated?");
+      const current = await session();
+      const result = await perform({ ...current, tools: ["list", "search", "read", "diff"] }, `Answer this question about the repository. Change nothing. Put the complete answer in the summary of your final reply: ${text}`, { title: text });
+      say(`\n${wrap(result.summary || result.stopped)}`);
+    },
+    async mode(text) {
+      if (text && !MODES[text]) throw new Error(`Choose one of: ${Object.keys(MODES).join(", ")}`);
+      if (text) { settings.mode = text; await remember(); }
+      for (const [name, mode] of Object.entries(MODES)) say(`  ${name === settings.mode ? c.white(`● ${name.padEnd(9)}`) : c.dim(`  ${name.padEnd(9)}`)} ${c.dim(mode.text)}`);
+    },
+    async model(text) {
+      if (text) { assertProvider(text); settings.provider = text; await remember(); }
+      say(`  ${settings.provider}${text ? "" : c.dim("   change it with /model claude:claude-sonnet-5-5, /model codex, /model groq …")}`);
+    },
+    tests(text) {
+      if (text) command = text === "none" ? undefined : text.startsWith("[") ? JSON.parse(text) : text.split(/\s+/);
+      say(`  ${command ? command.join(" ") : "none"}`);
+    },
+    async issue(text) {
+      if (!text) throw new Error("Name an issue: /issue 12, /issue https://github.com/…/issues/12 or /issue notes/bug.md");
+      const { issue, repo } = await loadIssue(text, { home, repo: text.startsWith("https:") ? undefined : project });
+      await solveIssue(await createRun(repo, "test", settings.provider, home), issue, { command: command ?? await detectTests(repo), mode: ["solo", "review"].includes(settings.mode) ? "team" : settings.mode });
+    },
+    async diff() {
+      const current = needRun();
+      await git(current.workspace, ["add", "--all", "--intent-to-add"]);
+      const text = clean(await git(current.workspace, ["diff", "HEAD"]));
+      await git(current.workspace, ["reset", "--quiet", "--mixed", "HEAD"]);
+      say(text ? text.split("\n").map((line) => (/^(diff|index|---|\+\+\+|new file)/.test(line) ? c.dim(line) : line[0] === "+" ? c.good(line) : line[0] === "-" ? c.bad(line) : line[0] === "@" ? c.light(line) : line)).join("\n") : c.dim("  No changes."));
+    },
+    async apply() {
+      const current = needRun();
+      const files = await changedFiles(current);
+      if (!files.length) throw new Error("There is nothing to apply");
+      const last = (await current.log.read()).findLast((event) => event.type === "run.completed");
+      say(`  ${files.length} file${files.length > 1 ? "s" : ""} in ${current.source}: ${files.slice(0, 8).map(({ name }) => clean(name)).join(", ")}${files.length > 8 ? " …" : ""}${last?.data.verified ? "" : c.warn("  (not checked)")}`);
+      if (!/^y(es)?$/i.test(await ask("  Change these files in your project? [y/N] ") ?? "")) { say(c.dim("  Nothing changed.")); return; }
+      await git(current.workspace, ["add", "--all", "--intent-to-add"]);
+      try { await pipe(["git", "-C", current.workspace, "diff", "--binary", "HEAD"], ["git", "-C", current.source, "apply"]); } finally { await git(current.workspace, ["reset", "--quiet", "--mixed", "HEAD"]); }
+      say(c.good("  Done. Look at it with git diff; nothing is committed."));
+    },
+    async branch(text) { await hand(needRun(), { branch: text || undefined }); },
+    async pr() {
+      const current = needRun();
+      if (!/^y(es)?$/i.test(await ask("  Push a branch and open a pull request on GitHub? [y/N] ") ?? "")) { say(c.dim("  Nothing was sent.")); return; }
+      await hand(current, { pr: true, issue: current.issue });
+    },
+    async undo() { await rollback(needRun()); say("  All changes of this session are gone. Your project was never touched."); },
+    async watch() {
+      mission ??= await serveWatch({ home, port: 4173 }).catch((error) => { if (error.code === "EADDRINUSE") return serveWatch({ home, port: 0 }); throw error; });
+      say(`  Mission Control: ${c.sky(`http://localhost:${mission.port}`)}`);
+    },
+    async runs() {
+      const runs = (await listRuns(home)).filter((item) => item.source === project).slice(0, 10);
+      if (!runs.length) say(c.dim("  No earlier sessions."));
+      for (const [index, item] of runs.entries()) {
+        const events = await (await loadRun(item.id, home)).log.read();
+        const state = missionState(events);
+        say(`  ${c.sky(String(index + 1).padStart(2))}  ${new Date(item.changed).toLocaleString("sv").slice(0, 16)}  ${clean(state.task ?? "no task yet").replace(/\s+/g, " ").slice(0, 60)}  ${c.dim(state.phase)}`);
+      }
+    },
+    async resume(text) {
+      const item = (await listRuns(home)).filter((other) => other.source === project)[Number(text) - 1];
+      if (!item) throw new Error("Use a number from /runs");
+      run = await loadRun(item.id, home);
+      settings.provider = await currentProvider(run);
+      say(`  Continuing ${run.id}`);
+    },
+    new() { run = undefined; say("  New session."); },
+  };
+
+  async function hand(current, options) {
+    const result = await deliver(current, options);
+    say(`  ${c.good("✔")} ${result.url ? `Pull request: ${c.sky(result.url)}` : `Branch ${c.white(result.branch)}, ${result.files.length} file${result.files.length > 1 ? "s" : ""}`}${result.verified ? "" : c.warn("  (not checked)")}`);
+    if (!result.url) say(c.dim(`    Look at it: git diff ${current.baseHead.slice(0, 8)} ${result.branch}`));
+  }
+
+  async function solveIssue(next, issue, { command: check, mode }) {
+    run = Object.assign(next, { issue });
+    say(`\n  ${c.white(`Issue${issue.number ? ` #${issue.number}` : ""}: ${clean(issue.title)}`)}\n`);
+    const result = await perform(run, issueTask(issue), { title: issue.title, ...MODES[mode].options(check) });
+    await report(run, result);
+    if (result.verified) { say(); await hand(run, { issue }); say(c.dim("    /pr opens a pull request")); }
+  }
+
+  try {
+    for (;;) {
+      let line = await ask(c.sky("› "));
+      while (line?.endsWith("\\")) line = `${line.slice(0, -1)}\n${await ask(c.dim("  ")) ?? ""}`;
+      if (line === null) break;
+      line = line.trim();
+      if (!line) continue;
+      if (history[0] !== line) history.unshift(line);
+      if (["exit", "quit", "/exit", "/quit"].includes(line)) break;
+      try {
+        if (line === "/") actions.help();
+        else if (line.startsWith("/")) {
+          const [, name, rest] = /^\/(\S+)\s*([^]*)$/.exec(line);
+          if (!Object.hasOwn(actions, name)) throw new Error(`Unknown command /${name}. Type / for the list`);
+          await actions[name](rest.trim());
+        } else {
+          const current = await session();
+          say();
+          const result = await perform(current, line, MODES[settings.mode].options(command));
+          const files = await report(current, result);
+          if (files.length) say(c.dim("  /diff shows it, /apply puts it into your project, /branch makes a branch, or just say what to change"));
+        }
+      } catch (error) { say(`  ${c.bad("✖")} ${clean(error.message)}`); }
+      say();
+    }
+  } finally { mission?.server.close(); mission?.server.closeAllConnections(); }
+  say(c.dim(run ? `\n  This session is kept: ${run.id}\n` : ""));
+}
+
+// Bytes go straight from one program to the other, so binary files survive.
+function pipe(from, to) {
+  return new Promise((resolve, reject) => {
+    const source = spawn(from[0], from.slice(1), { stdio: ["ignore", "pipe", "ignore"] });
+    const target = spawn(to[0], to.slice(1), { stdio: [source.stdout, "ignore", "pipe"] });
+    let error = "";
+    target.stderr.on("data", (chunk) => { error += chunk; });
+    for (const child of [source, target]) child.on("error", reject);
+    target.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`The changes do not fit your files as they are now: ${error.trim().split("\n")[0]}`))));
+  });
+}
