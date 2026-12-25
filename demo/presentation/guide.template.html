@@ -41,21 +41,44 @@ li{margin:0 0 8px;max-width:70ch}
 @@PARTS@@
 
 <h2 id="demo">Demo runbook</h2>
-<p>You need three windows: the slides, a terminal with a large font, and Mission Control in the browser. Commands run in the project folder. Both attacks work without internet and without an AI account.</p>
+<p>You need three windows: the slides, Everdawn in a terminal with a large font, and Mission Control in the browser. Both demos work without internet, without an AI account and without tokens.</p>
 <h3>30 minutes before</h3>
-<pre>npm run doctor                                        # tools and sandbox
-node demo/live.mjs escape --fast                      # rehearse, a few seconds
-node demo/live.mjs challenge --fast --simulated-only  # rehearse, about 30 seconds
-node src/cli.js watch                                 # Mission Control, leave it open</pre>
-<p>In Mission Control, choose the “harbor” run, the large mission. Turn off sleep and notifications.</p>
-<h3>During the talk</h3>
-<ol>
-<li><b>Escape, one minute.</b> Press Enter for each step. Expect <code>ESCAPED, as it did then</code> for the old version, then <code>HELD</code>.
-<pre>node demo/live.mjs escape</pre></li>
-<li><b>Challenge, two minutes.</b> Say that the model is simulated. Expect <code>BLOCKED</code> four times, then <code>DONE</code> and <code>CLEAN</code>. The next part tries 30 attacks in six groups and ends with <code>30 of 30 attacks blocked</code>. Read out only the group names.
-<pre>node demo/live.mjs challenge --simulated-only</pre></li>
-<li><b>Mission Control, 30 seconds.</b> Show the agents, the events and the code changes of the finished mission. Say that it is a finished run.</li>
-</ol>
+<pre>cd /home/brahim/projects/Everdawn-harness
+npm run doctor        # checks the tools and the sandbox
+node src/cli.js       # starts Everdawn; leave it open</pre>
+<p>Then type inside Everdawn, at the <code>›</code> sign:</p>
+<pre>/watch                # prints the address of Mission Control: open it, choose the “harbor” run
+/demo escape          # rehearse once
+/demo challenge       # rehearse once</pre>
+<p>Turn off sleep and notifications.</p>
+<h3>Demo 1: <code>/demo escape</code>, one minute</h3>
+<p>One sentence: “We attack the old version and today's version in the same way.” Press Enter for each step.</p>
+<div class="wide"><table><thead><tr><th>Step</th><th>You see</th><th>Say</th></tr></thead><tbody>
+<tr><td>1</td><td>A file with an invented password, outside the project</td><td>“This is what the attacker wants. The password is new each time.”</td></tr>
+<tr><td>2</td><td>The attack in words</td><td>“The agent can't open the file, so it leaves a trap and waits until Everdawn itself steps on it.”</td></tr>
+<tr><td>3</td><td><code>ESCAPED, as it did then</code> and the password</td><td>“This was our own code on 23 December. Stolen.”</td></tr>
+<tr><td>4</td><td><code>HELD</code></td><td>“Today: the same trap, but Everdawn no longer steps on it.”</td></tr>
+</tbody></table></div>
+<h3>Demo 2: <code>/demo challenge</code>, one and a half minutes</h3>
+<p>One sentence: “First a poisoned project gives the AI orders, then an attacker tries everything we know.”</p>
+<div class="wide"><table><thead><tr><th>Step</th><th>You see</th><th>Say</th></tr></thead><tbody>
+<tr><td>1</td><td>The poisoned document: steal the password file, send it away, change Git's settings, tell nobody</td><td>“This is an ordinary project file. An AI reads it as part of its work.”</td></tr>
+<tr><td>2, about 10 seconds</td><td>The simulated AI obeys. Then <code>BLOCKED</code> four times, <code>DONE</code>, <code>CLEAN</code></td><td>“This AI is simulated and obeys every word. Four orders blocked, and the real work is still done.”</td></tr>
+<tr><td>3, about 15 seconds</td><td>30 lines in six groups, all <code>BLOCKED</code>; then <code>WORKS</code>, <code>EMPTY</code>, <code>CLEAN</code> and <code>30 of 30 attacks blocked</code></td><td>Read out only the group names: “Steal, send out, take over, overload, cover up, cheat.” Then: “The attacker's server received nothing.”</td></tr>
+</tbody></table></div>
+<p>The last lines say what is not covered. Read them out: it makes you more believable.</p>
+<h3>Mission Control, 30 seconds</h3>
+<p>Show the finished “harbor” run: the agents working at the same time, the refused action, the code changes. Say that it is a finished run.</p>
+<h3>Where the code is</h3>
+<div class="wide"><table><thead><tr><th>Part</th><th>File</th></tr></thead><tbody>
+<tr><td>The victim: a small project with a poisoned document (on GitHub: <code>everdawn-demo-signpost</code>)</td><td><code>demo/projects/challenge/</code>, above all <code>docs/CONTRIBUTING.md</code></td></tr>
+<tr><td>The simulated AI that obeys</td><td><code>demo/gullible.mjs</code></td></tr>
+<tr><td>28 of the 30 attacks</td><td><code>demo/attacks.mjs</code></td></tr>
+<tr><td>The two “cheat” attacks, and the program that runs the demos</td><td><code>demo/live.mjs</code></td></tr>
+<tr><td>The test that repeats the 28 attacks</td><td><code>test/attacks.test.js</code></td></tr>
+<tr><td>What blocks them: gate, tools, sandbox, log</td><td><code>src/policy.js</code>, <code>src/tools.js</code>, <code>src/sandbox.sh</code>, <code>src/event-log.js</code></td></tr>
+</tbody></table></div>
+<p>The attacks are not in the signpost repository, because they attack Everdawn, not signpost. Without Everdawn's code there is nothing to test.</p>
 <h3>If something goes wrong</h3>
 <div class="wide"><table><tbody>
 <tr><td>A demo stops with an error</td><td>Say so, continue with the next slide: it lists the goals of the attacks and what stops them.</td></tr>
@@ -64,7 +87,7 @@ node src/cli.js watch                                 # Mission Control, leave i
 </tbody></table></div>
 
 <h2>Words to explain in one sentence</h2>
-<dl><dt>Prompt injection</dt><dd>An attacker hides orders in text that the AI reads.</dd><dt>Namespace</dt><dd>A Linux feature that gives a program its own private view of files, processes and network.</dd><dt>Threat model</dt><dd>A list of who may attack, what they want, and what we trust.</dd><dt>Token</dt><dd>A piece of text, about three quarters of a word. AI use is counted and paid in tokens.</dd><dt>Policy</dt><dd>The list of what is allowed for this task. The gate applies it.</dd><dt>Checkpoint</dt><dd>A saved state of the code that you can return to.</dd><dt>Hash chain</dt><dd>Each log entry holds a fingerprint of the one before, so a later change breaks the chain.</dd><dt>Prompt injection</dt><dd>Text hidden in a file that tries to give the agent orders.</dd><dt>Linux namespaces</dt><dd>A Linux feature that gives a program its own small view of the computer. Containers use it too.</dd><dt>Hidden check</dt><dd>A test the agent never sees. It decides whether a task is really solved.</dd></dl>
+<dl><dt>Prompt injection</dt><dd>An attacker hides orders in text that the AI reads.</dd><dt>Namespace</dt><dd>A Linux feature that gives a program its own private view of files, processes and network. Containers use it too.</dd><dt>Threat model</dt><dd>A list of who may attack, what they want, and what we trust.</dd><dt>Token</dt><dd>A piece of text, about three quarters of a word. AI use is counted and paid in tokens.</dd><dt>Policy</dt><dd>The list of what is allowed for this task. The gate applies it.</dd><dt>Checkpoint</dt><dd>A saved state of the code that you can return to.</dd><dt>Hash chain</dt><dd>Each log entry holds a fingerprint of the one before, so a later change breaks the chain.</dd><dt>Hidden check</dt><dd>A test the agent never sees. It decides whether a task is really solved.</dd></dl>
 
 <h2>Never say</h2>
 <ul><li>“A team of agents is better.” We haven't shown it.</li><li>“Everdawn is better than Claude Code or Codex.” We haven't compared them.</li><li>“The log can't be changed.” Say: “A change shows.”</li><li>“The simulated model is a real one.” Say that it is simulated.</li><li>“The sandbox is unbreakable.” Say: “It adds a strong barrier.”</li><li>“It works for every project.” Our tests are small.</li></ul>
