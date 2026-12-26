@@ -118,6 +118,7 @@ test("Claude adapter disables tools and accepts a successful SDK result", async 
     disallowedTools: ["Bash", "Edit", "Write", "Read", "Glob", "Grep", "WebFetch", "WebSearch"],
     permissionMode: "dontAsk",
     settingSources: [],
+    strictMcpConfig: true,
     maxTurns: 1,
   });
 });

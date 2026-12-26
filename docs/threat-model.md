@@ -11,7 +11,7 @@ Your files outside the project, your keys, your computer, and the truth of the r
 - **The AI model.** It may be wrong, or follow an instruction hidden in a file.
 - **The project's text and code,** issues, extensions and MCP servers.
 
-We trust you, your operating system, and the official Claude and Codex programs with their own tools switched off. They run on your computer, outside the sandbox.
+We trust you, your operating system, and the official Claude and Codex programs with their own tools switched off, including the connectors of your claude.ai account, such as Gmail. They run on your computer, outside the sandbox.
 
 ## Threats
 

@@ -150,6 +150,7 @@ async function claude(prompt, workspace, loadSdk = () => import("@anthropic-ai/c
       disallowedTools: ["Bash", "Edit", "Write", "Read", "Glob", "Grep", "WebFetch", "WebSearch"],
       permissionMode: "dontAsk",
       settingSources: [],
+      strictMcpConfig: true, // else the owner's claude.ai connectors (Gmail, Drive) join the call when they load in time
       maxTurns: 1,
       ...(model ? { model } : {}),
       ...(signal ? { abortController } : {}),
