@@ -1,0 +1,1 @@
+Users report that notes they deleted on their phone come back after a sync, and support suspects src/sync.js. Find the cause and make the merge follow docs/merge.md completely. src/sync.js must keep working for its callers.

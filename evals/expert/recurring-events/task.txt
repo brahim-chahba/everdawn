@@ -1,0 +1,1 @@
+In March our weekly meeting moved by an hour for everyone in Berlin, and some monthly events are on the wrong day. Make src/recur.js follow docs/recurrence.md completely. src/agenda.js uses it and must keep working.

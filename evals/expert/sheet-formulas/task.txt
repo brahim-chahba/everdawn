@@ -1,0 +1,1 @@
+After somebody inserts a row into a planning sheet, totals are wrong, and one sheet even crashes. The team suspects src/report.js. Find the causes and make the sheet follow docs/sheet.md completely. Keep what src/sheet.js exports, and keep src/report.js working.

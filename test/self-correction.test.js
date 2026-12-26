@@ -15,6 +15,7 @@ import { ToolRunner } from "../src/tools.js";
 import { snapshot } from "../src/roles.js";
 import { checkpoint, createRun } from "../src/workspace.js";
 import { CORPUS } from "../evals/corpus.js";
+import { EXPERT } from "../evals/expert.js";
 import { HARD } from "../evals/hard.js";
 import { LARGE } from "../evals/large.js";
 
@@ -334,7 +335,7 @@ sandboxTest("the owner's test command decides before any reviewer is asked", asy
 
 sandboxTest("eval: every corpus task fails as given and passes when solved", async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), "everdawn-corpus-"));
-  for (const [set, tasks] of [["core", CORPUS], ["hard", HARD], ["large", LARGE]]) {
+  for (const [set, tasks] of [["core", CORPUS], ["hard", HARD], ["large", LARGE], ["expert", EXPERT]]) {
     const report = await checkCorpus({ home, set });
     assert.deepEqual(report.results, tasks.map(({ id }) => ({ id, ok: true })));
   }
