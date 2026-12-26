@@ -1,3 +1,4 @@
+import { cutMiddle, withoutPassedTests } from "./output.js";
 import { parseProvider } from "./providers.js";
 import { git, observableState } from "./workspace.js";
 
@@ -52,12 +53,18 @@ export function compactEvent({ seq, type, data }) {
   return clip(`#${seq} ${type} ${brief(data)}`, 240);
 }
 
-const full = ({ seq, type, data }) => ({ seq, type, data });
+const isOutput = (event) => event.type === "tool.result" && typeof event.data.result?.stdout === "string";
+const mapOutput = (event, change) => ({ ...event, data: { ...event.data, result: { ...event.data.result, stdout: change(event.data.result.stdout), stderr: change(event.data.result.stderr ?? "") } } });
+const full = (event) => {
+  const { seq, type, data } = isOutput(event) ? mapOutput(event, withoutPassedTests) : event;
+  return { seq, type, data };
+};
 const size = (value) => JSON.stringify(value).length;
 
 // Kept as an object when it fits (no double JSON escaping), otherwise a clipped string.
 function fitted(event, max) {
-  const value = full(event);
+  let value = full(event);
+  if (size(value) > max && isOutput(value)) value = mapOutput(value, (text) => cutMiddle(text, Math.floor(max * 0.35)));
   return size(value) <= max ? value : clip(JSON.stringify(value), max);
 }
 

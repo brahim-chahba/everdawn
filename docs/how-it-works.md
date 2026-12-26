@@ -18,6 +18,8 @@ A failed or denied tool call is reported back to the agent. Two denials, or the 
 
 `read` takes `path`, or `paths` for up to 12 files in one step. Each file is still checked and logged on its own.
 
+In command output, the agent sees how many tests passed instead of a line for each; everything else, failures included, stays as it is. Output that is too long loses its middle, not its end. The event log keeps up to 64 KiB of each stream as it was.
+
 ## Verification
 
 With `--verify`, your command runs first, sandboxed and offline, on a clean copy of the finished work. If it passes, a reviewer with fresh context and read-only tools accepts the change or lists defects. Rejected work goes back for at most two repairs, then the run reports `verified: false` and exits with code 1. Ignored files such as `node_modules` are not in the copy, so the command must work without them. With `--no-review`, nobody notices if the agent weakened your tests.

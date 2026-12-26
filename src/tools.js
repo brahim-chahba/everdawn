@@ -6,11 +6,13 @@ import { runHooks } from "./hooks.js";
 import { callMcp } from "./mcp.js";
 import { authorize } from "./policy.js";
 import { addNote } from "./memory.js";
+import { cutMiddle } from "./output.js";
 import { checkpoint, currentProvider, execute, git } from "./workspace.js";
 
 const sandboxScript = fileURLToPath(new URL("./sandbox.sh", import.meta.url));
 const mutating = new Set(["patch", "write", "move", "remove", "exec", "test", "checkpoint", "mcp", "remember"]);
 const MAX_FILES = 12;
+const MAX_OUTPUT = 64 * 1024;
 const ignored = new Set([".git", "node_modules"]);
 
 async function safePath(root, relative, allowMissing = false) {
@@ -186,7 +188,7 @@ export class ToolRunner {
     // fd 3 carries the sandbox's stop reason; empty means the sandbox failed before the command ran.
     const result = await execute("sh", [sandboxScript, this.run.workspace, network, ...args.command], { stdio: ["pipe", "pipe", "pipe", "pipe"], maxOutput: 1024 * 1024 });
     const stopReason = result.status.trim() || "sandbox-error";
-    return { code: result.code, signal: result.signal, stopReason, stdout: limited(result.stdout), stderr: limited(result.stderr), network };
+    return { code: result.code, signal: result.signal, stopReason, stdout: cutMiddle(result.stdout, MAX_OUTPUT), stderr: cutMiddle(result.stderr, MAX_OUTPUT), network };
   }
 
   // MCP server output is third-party data: always labelled untrusted with its origin.

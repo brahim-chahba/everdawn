@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { EventLog } from "./event-log.js";
+import { collector } from "./output.js";
 import { assertProvider } from "./providers.js";
 import { PROFILES } from "./policy.js";
 
@@ -10,18 +11,18 @@ export function homeDirectory() {
   return path.resolve(process.env.EVERDAWN_HOME ?? ".everdawn");
 }
 
-// `maxOutput` cuts what is kept of each stream, for commands that are not trusted; the rest is read and dropped.
+// `maxOutput` limits what is kept of each stream, for commands that are not trusted: its start and its end.
 export function execute(command, args, { maxOutput = Infinity, ...options } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { encoding: "utf8", ...options });
-    let stdout = "";
-    let stderr = "";
+    const stdout = collector(maxOutput);
+    const stderr = collector(maxOutput);
     let status = "";
-    child.stdout?.on("data", (chunk) => { if (stdout.length < maxOutput) stdout += chunk; });
-    child.stderr?.on("data", (chunk) => { if (stderr.length < maxOutput) stderr += chunk; });
+    child.stdout?.on("data", stdout.add);
+    child.stderr?.on("data", stderr.add);
     child.stdio[3]?.on("data", (chunk) => { status += chunk; });
     child.on("error", reject);
-    child.on("close", (code, signal) => resolve({ code, signal, stdout, stderr, status }));
+    child.on("close", (code, signal) => resolve({ code, signal, stdout: stdout.text(), stderr: stderr.text(), status }));
   });
 }
 

@@ -409,11 +409,11 @@ sandboxTest("commands inherit deterministic resource ceilings and output is capp
   assert.match(limits.stdout, /^NPROC\s+256\s+256$/m);
 
   const output = await tools.invoke("exec", {
-    command: ["node", "-e", "process.stdout.write('x'.repeat(70000))"],
+    command: ["node", "-e", "process.stdout.write('first' + 'x'.repeat(70000) + 'last')"],
   }, { operationId: "exec-output-cap" });
   assert.equal(output.code, 0);
-  assert.equal(output.stdout.length, 65551);
-  assert.match(output.stdout, /\.\.\.\[truncated\]$/);
+  assert.ok(output.stdout.length < 66_000);
+  assert.match(output.stdout, /^first[^]*\[the middle is left out\][^]*last$/);
 });
 
 sandboxTest("endless output of a command cannot crash Everdawn", async (t) => {
@@ -422,7 +422,7 @@ sandboxTest("endless output of a command cannot crash Everdawn", async (t) => {
   t.after(() => { delete process.env.EVERDAWN_SANDBOX_TIMEOUT_S; });
   const result = await new ToolRunner(run).invoke("exec", { command: ["yes", "x".repeat(100)] }, { operationId: "endless" });
   assert.equal(result.stopReason, "timeout");
-  assert.match(result.stdout, /\[truncated\]$/);
+  assert.match(result.stdout, /\[the middle is left out\]/);
 });
 
 sandboxTest("privileged operations are denied and non-workspace persistence is ephemeral", async () => {

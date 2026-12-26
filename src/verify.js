@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 import { openRole, runRole, snapshot } from "./roles.js";
+import { withoutPassedTests } from "./output.js";
 import { ToolRunner } from "./tools.js";
 import { checkpoint } from "./workspace.js";
 
@@ -21,7 +22,7 @@ export async function verifyRun(run, task, verify, { provider, testProvider = pr
       if (result.stopReason === "sandbox-error") throw new Error(`Verification sandbox failed: ${tail(result.stderr, 500)}`);
       tests = { command: verify.command, code: result.code, stopReason: result.stopReason };
       if (result.code !== 0) {
-        return { commit, tests, verdict: "reject", source: "tests", defects: [`Verification command failed (code ${result.code}, ${result.stopReason}):\n${tail(result.stdout, 3_000)}\n${tail(result.stderr, 1_000)}`] };
+        return { commit, tests, verdict: "reject", source: "tests", defects: [`Verification command failed (code ${result.code}, ${result.stopReason}):\n${tail(withoutPassedTests(result.stdout), 3_000)}\n${tail(result.stderr, 1_000)}`] };
       }
     } finally {
       await rm(copy.directory, { recursive: true, force: true });
