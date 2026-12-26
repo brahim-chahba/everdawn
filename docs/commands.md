@@ -33,7 +33,7 @@ Ctrl+C stops the agents; twice leaves.
 | Command | Purpose |
 |---|---|
 | `create <repo> [--profile …] [--provider …]` | New run on a private clone |
-| `run <id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]` | Autonomous agent loop, stopped at its limits |
+| `run <id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]` | Autonomous agent loop, stopped at its limits. In `--max-tokens`, a token read from the provider's cache counts as a tenth |
 | `run … --verify '["npm","test"]' [--verify-provider …] [--no-review]` | Same, but finished work must pass your tests and an independent review |
 | `run … --team [--plan-provider …] [--verify-provider …] [--test-provider …]` | A planner, one writer, and a reviewer and a tester in parallel (needs `--profile test`) |
 | `run … --parallel 2-4` | Several writers at the same time, on top of `--team` or `--verify` |
