@@ -184,7 +184,7 @@ export class ToolRunner {
     if (!Array.isArray(args.command) || args.command.length === 0 || args.command.some((part) => typeof part !== "string")) throw new Error("command must be a non-empty string array");
     const network = args.network === true ? "allow" : "deny";
     // fd 3 carries the sandbox's stop reason; empty means the sandbox failed before the command ran.
-    const result = await execute("sh", [sandboxScript, this.run.workspace, network, ...args.command], { stdio: ["pipe", "pipe", "pipe", "pipe"] });
+    const result = await execute("sh", [sandboxScript, this.run.workspace, network, ...args.command], { stdio: ["pipe", "pipe", "pipe", "pipe"], maxOutput: 1024 * 1024 });
     const stopReason = result.status.trim() || "sandbox-error";
     return { code: result.code, signal: result.signal, stopReason, stdout: limited(result.stdout), stderr: limited(result.stderr), network };
   }

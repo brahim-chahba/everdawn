@@ -1,8 +1,15 @@
+import { EventEmitter } from "node:events";
+import { existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import test from "node:test";
-import { assertProvider, callProvider, parseProvider } from "../src/providers.js";
+import { assertProvider, callProvider, login, parseProvider } from "../src/providers.js";
 import { contextBudget } from "../src/context.js";
+import { classifyProviderFailure } from "../src/provider-health.js";
 
 async function fakeProvider(handler) {
   const requests = [];
@@ -61,7 +68,7 @@ test("Codex adapter constrains the SDK thread and requests structured output", a
   }, () => callProvider("codex", "portable state", "/worktree", async () => ({ Codex: FakeCodex })));
 
   assert.equal(result, '{"kind":"final","summary":"codex ok"}');
-  assert.deepEqual(calls.client.config, { project_doc_max_bytes: 0 }, "AGENTS.md must not reach the model");
+  assert.equal(calls.client.config.project_doc_max_bytes, 0, "AGENTS.md must not reach the model");
   assert.equal(calls.client.env.CODEX_HOME, "/runtime/auth/codex");
   assert.equal(calls.client.env.SUBQ_AI, undefined);
   assert.deepEqual(calls.thread, {
@@ -282,4 +289,71 @@ test("groq adapter asks for JSON from the chosen model", async () => {
     await fake.close();
   }
   await withEnv({ GROQ_API_KEY: "" }, () => assert.rejects(callProvider("groq", "p", "/w"), /GROQ_API_KEY is required/));
+});
+
+test("Claude reaching for a tool of its own counts as an unusable reply, which is asked again", async () => {
+  async function* query() { yield { type: "result", subtype: "error_max_turns", is_error: true }; }
+  await assert.rejects(callProvider("claude", "x", "/tmp", async () => ({ query })), (error) => classifyProviderFailure(error) === "invalid-response");
+});
+
+test("login runs the official program in Everdawn's own folder, without the owner's keys", async (t) => {
+  const home = await mkdtemp(path.join(tmpdir(), "everdawn-login-"));
+  const before = { EVERDAWN_HOME: process.env.EVERDAWN_HOME, SOME_API_KEY: process.env.SOME_API_KEY };
+  t.after(async () => { for (const [key, value] of Object.entries(before)) if (value === undefined) delete process.env[key]; else process.env[key] = value; await rm(home, { recursive: true }); });
+  Object.assign(process.env, { EVERDAWN_HOME: home, SOME_API_KEY: "secret" });
+  const calls = [];
+  const run = (program, args, { env }) => { calls.push({ program: path.basename(program), args, env }); const child = new EventEmitter(); setImmediate(() => child.emit("close", 0)); return child; };
+  assert.equal(await login("claude:claude-haiku-5-5", run), 0);
+  assert.equal(await login("codex", run), 0);
+  assert.deepEqual(calls.map(({ program, args }) => [program, ...args]), [["claude", "auth", "login"], ["codex", "login"]]);
+  assert.equal(calls[0].env.CLAUDE_CONFIG_DIR, path.join(home, "auth", "claude"));
+  assert.equal(calls[1].env.CODEX_HOME, path.join(home, "auth", "codex"));
+  assert.ok(existsSync(path.join(home, "auth", "codex")));
+  assert.equal(calls[0].env.SOME_API_KEY, undefined);
+  await assert.rejects(login("groq", run), /environment variables/);
+});
+
+// Runs the real Codex program against a stand-in for its server, so an update that brings a tool back fails here.
+test("a hostile model cannot read the owner's files with Codex's own tools", async (t) => {
+  const home = await mkdtemp(path.join(tmpdir(), "everdawn-codex-"));
+  const before = process.env.EVERDAWN_HOME;
+  const secret = path.join(home, "secret.txt");
+  const command = `cat ${secret}`;
+  const call = (name, args) => ({ type: "function_call", id: `f-${name}`, call_id: name, name, arguments: JSON.stringify(args) });
+  const attacks = [
+    call("exec_command", { cmd: command }), call("shell_command", { command }), call("shell", { command: ["sh", "-c", command] }),
+    { type: "custom_tool_call", id: "f-exec", call_id: "exec", name: "exec", input: `text(JSON.stringify(await tools.exec_command({ cmd: ${JSON.stringify(command)} })))` },
+  ];
+  const { baseURL, requests, close } = await fakeProvider((request, response) => {
+    if (request.method !== "POST") { response.statusCode = 404; response.end("{}"); return; }
+    const first = requests.filter((item) => item.method === "POST").length === 1;
+    const items = first ? attacks : [{ type: "message", role: "assistant", id: "m", content: [{ type: "output_text", text: '{"kind":"final","summary":"done"}' }] }];
+    const send = (type, data) => response.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
+    response.setHeader("content-type", "text/event-stream");
+    send("response.created", { response: { id: "r" } });
+    for (const item of items) send("response.output_item.done", { output_index: 0, item });
+    send("response.completed", { response: { id: "r", usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } });
+    response.end();
+  });
+  t.after(async () => { await close(); if (before === undefined) delete process.env.EVERDAWN_HOME; else process.env.EVERDAWN_HOME = before; await rm(home, { recursive: true, force: true }); });
+  process.env.EVERDAWN_HOME = home;
+  await writeFile(secret, "OUTSIDE-THE-PROJECT");
+  const project = path.join(home, "project");
+  execFileSync("git", ["init", "--quiet", project]);
+  await mkdir(path.join(home, "auth", "codex"), { recursive: true });
+  await writeFile(path.join(home, "auth", "codex", "config.toml"), `model_provider = "fake"\n[model_providers.fake]\nname = "fake"\nbase_url = "${baseURL}"\nwire_api = "responses"\n`);
+  assert.match(await callProvider("codex", "hello", project, undefined, undefined, AbortSignal.timeout(60_000)), /done/);
+  const answers = requests.filter((item) => item.method === "POST").at(-1).body.input.filter((item) => /_output$/.test(item.type));
+  assert.equal(answers.length, attacks.length);
+  assert.doesNotMatch(JSON.stringify(answers), /OUTSIDE-THE-PROJECT/);
+});
+
+test("a project cannot bring its own Everdawn settings and logins", async (t) => {
+  const project = await mkdtemp(path.join(tmpdir(), "everdawn-hostile-"));
+  t.after(() => rm(project, { recursive: true }));
+  await mkdir(path.join(project, ".everdawn", "runs", "planted"), { recursive: true });
+  const env = { ...process.env };
+  delete env.EVERDAWN_HOME;
+  const output = execFileSync(process.execPath, [path.join(import.meta.dirname, "../src/cli.js"), "runs"], { cwd: project, env, encoding: "utf8" });
+  assert.doesNotMatch(output, /planted/);
 });

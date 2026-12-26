@@ -1,0 +1,7 @@
+{
+  "name": "shiftbook",
+  "version": "1.4.0",
+  "description": "Hours and wages for small teams",
+  "type": "module",
+  "scripts": { "test": "node --test" }
+}

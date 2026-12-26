@@ -416,6 +416,15 @@ sandboxTest("commands inherit deterministic resource ceilings and output is capp
   assert.match(output.stdout, /\.\.\.\[truncated\]$/);
 });
 
+sandboxTest("endless output of a command cannot crash Everdawn", async (t) => {
+  const { run } = await fixture("test");
+  process.env.EVERDAWN_SANDBOX_TIMEOUT_S = "10";
+  t.after(() => { delete process.env.EVERDAWN_SANDBOX_TIMEOUT_S; });
+  const result = await new ToolRunner(run).invoke("exec", { command: ["yes", "x".repeat(100)] }, { operationId: "endless" });
+  assert.equal(result.stopReason, "timeout");
+  assert.match(result.stdout, /\[truncated\]$/);
+});
+
 sandboxTest("privileged operations are denied and non-workspace persistence is ephemeral", async () => {
   const { run } = await fixture("test");
   const tools = new ToolRunner(run);

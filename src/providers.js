@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
 
 const PROVIDERS = new Set(["codex", "claude", "cloud", "groq", "local"]);
@@ -39,8 +41,8 @@ const DECISION_SCHEMA = {
       type: ["array", "null"],
       items: {
         type: "object",
-        properties: { text: { type: "string" }, status: { type: "string", enum: ["pending", "in_progress", "done"] } },
-        required: ["text", "status"],
+        properties: { text: { type: "string" }, status: { type: "string", enum: ["pending", "in_progress", "done"] }, files: { type: ["array", "null"], items: text }, after: { type: ["array", "null"], items: { type: "number" } } },
+        required: ["text", "status", "files", "after"],
         additionalProperties: false,
       },
     },
@@ -93,15 +95,32 @@ function externalAgentEnv(provider) {
   return env;
 }
 
+// The official login of a provider, kept in Everdawn's own folder. Resolves to its exit code.
+export async function login(spec, run = spawn) {
+  const { name } = parseProvider(spec);
+  const [folder, args] = { claude: ["CLAUDE_CONFIG_DIR", ["auth", "login"]], codex: ["CODEX_HOME", ["login"]] }[name] ?? [];
+  if (!folder) throw new Error(`${name} has no login; it is set up with environment variables, see docs/configuration.md`);
+  const env = externalAgentEnv(name);
+  await mkdir(env[folder], { recursive: true, mode: 0o700 });
+  const program = path.join(import.meta.dirname, "..", "node_modules", ".bin", name);
+  return new Promise((resolve, reject) => run(program, args, { stdio: "inherit", env }).on("error", reject).on("close", resolve));
+}
+
 // Adapters report real token counts through `onUsage` when the provider returns them.
 function report(onUsage, input, output) {
   if (Number.isFinite(input) && Number.isFinite(output)) onUsage({ inputTokens: input, outputTokens: output });
 }
 
+const CODEX_FEATURES = Object.fromEntries([
+  "shell_tool", "unified_exec", "view_image", "apps", "plugins", "hooks", "multi_agent", "goals",
+  "browser_use", "browser_use_external", "in_app_browser", "computer_use", "image_generation",
+].map((name) => [name, false]));
+
 async function codex(prompt, workspace, loadSdk = () => import("@openai/codex-sdk"), onUsage, signal, model = process.env.EVERDAWN_CODEX_MODEL) {
   const { Codex } = await loadSdk();
-  // AGENTS.md is repository text, never instructions.
-  const client = new Codex({ env: externalAgentEnv("codex"), config: { project_doc_max_bytes: 0 } });
+  // AGENTS.md is repository text, never instructions. Codex's own tools are off: its read-only sandbox still
+  // reads every file of this user, past our gate, sandbox and log.
+  const client = new Codex({ env: externalAgentEnv("codex"), config: { project_doc_max_bytes: 0, features: CODEX_FEATURES } });
   const thread = client.startThread({
     workingDirectory: workspace,
     sandboxMode: "read-only",
@@ -139,6 +158,8 @@ async function claude(prompt, workspace, loadSdk = () => import("@anthropic-ai/c
     if (message.type === "result") {
       const usage = message.usage; // here cached tokens are counted apart from input_tokens
       if (usage) report(onUsage, usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0), usage.output_tokens);
+      // It tried one of its built-in tools, which are all switched off here; asked again, it answers in JSON.
+      if (message.subtype === "error_max_turns") throw new Error("The model called a tool of its own; the reply must be one JSON object in plain text");
       if (message.subtype !== "success" || message.is_error) throw new Error(message.result ?? message.subtype);
       result = message.result;
     }

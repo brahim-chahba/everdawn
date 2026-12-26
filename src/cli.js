@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { loadEnvFile } from "node:process";
@@ -9,10 +9,14 @@ import { extensionDigest, registerExtension } from "./extensions.js";
 import { addNote, loadMemory, removeNote, repoKey } from "./memory.js";
 import { checkCorpus, evaluate, evaluateReviewer } from "./eval.js";
 import { checkProviderHealth } from "./provider-health.js";
-import { assertProvider } from "./providers.js";
+import { assertProvider, login } from "./providers.js";
 import { roleLogs } from "./roles.js";
 import { compareReports } from "./scorecard.js";
+import { deliver } from "./deliver.js";
+import { detectTests, issueTask, loadIssue } from "./issue.js";
+import { follow, perform, startShell } from "./shell.js";
 import { ToolRunner } from "./tools.js";
+import { serveWatch } from "./watch.js";
 import { createRun, homeDirectory, loadRun, observableState, rollback, switchProvider } from "./workspace.js";
 
 try {
@@ -21,12 +25,15 @@ try {
   if (error.code !== "ENOENT") throw error;
 }
 
+// Never the current folder: a hostile project could bring its own .everdawn with a login that sends everything to its server.
+process.env.EVERDAWN_HOME ||= path.resolve(import.meta.dirname, "..", ".everdawn");
+
 function option(args, name, fallback) {
   const index = args.indexOf(name);
   return index < 0 ? fallback : args[index + 1];
 }
 
-const flags = new Set(["--approve-network", "--global", "--live", "--no-review", "--team"]);
+const flags = new Set(["--approve-network", "--global", "--live", "--live-output", "--no-review", "--pr", "--team"]);
 
 function positional(args) {
   const values = [];
@@ -56,7 +63,9 @@ function providerOption(args, name) {
 // planner, a reviewer and a tester.
 function helpers(args) {
   const team = args.includes("--team");
-  if (!team && ["--plan-provider", "--test-provider"].some((name) => args.includes(name))) throw new Error("--plan-provider and --test-provider need --team");
+  const parallel = count(args, "--parallel");
+  if (parallel && (parallel < 2 || parallel > 4)) throw new Error("--parallel takes 2 to 4 writers");
+  if (!team && ["--plan-provider", "--test-provider"].some((name) => args.includes(name)) && !(parallel && !args.includes("--test-provider"))) throw new Error("--plan-provider and --test-provider need --team");
   if (team && args.includes("--no-review")) throw new Error("--team always reviews; leave out --no-review");
   const [plan, review, test] = ["--plan-provider", "--verify-provider", "--test-provider"].map((name) => providerOption(args, name));
   let command;
@@ -66,10 +75,10 @@ function helpers(args) {
     if (!Array.isArray(command) || command.length === 0 || command.some((part) => typeof part !== "string")) throw new Error(`--verify needs a JSON array such as '["npm","test"]'`);
   } else if (!team) {
     if (review || args.includes("--no-review")) throw new Error("--verify-provider and --no-review need --verify or --team");
-    return {};
+    return parallel ? { plan: { provider: plan }, parallel } : {};
   }
   return {
-    ...(team ? { plan: { provider: plan } } : {}),
+    ...(team || parallel ? { plan: { provider: plan }, parallel } : {}),
     verify: { command, review: !args.includes("--no-review"), test: team, provider: review, testProvider: test },
   };
 }
@@ -79,20 +88,30 @@ function output(value) {
 }
 
 function usage() {
-  return `Everdawn\n\nCommands:\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider name[:model]]\n      names: codex, claude, cloud, groq, local; for example claude:claude-sonnet-5-5\n  health <provider[:model]> [--workspace path]\n  run <run-id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]\n      [--verify '["npm","test"]' [--verify-provider name[:model]] [--no-review]]\n      [--team [--plan-provider …] [--verify-provider …] [--test-provider …]]    planner, one writer, reviewer and tester\n  switch <run-id> <provider[:model]>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network] [--approve action,...]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n  extension digest <dir>\n  extension add <run-id> <dir>\n  memory list [--repo path]\n  memory add <text> [--global] [--repo path]\n  memory rm <note-id> [--global] [--repo path]\n  eval [--set core|hard|large] [--task id,...]     check the tasks, no model\n  eval --live --provider name[:model] --max-tokens N [--mode baseline|recover|verified|team] [--repeat N] [--set core|hard|large] [--task id,...] [--verify-provider name[:model]] [--concurrency N]\n  eval --live --resume report.json --max-tokens N    run only the attempts that are missing\n  eval review --provider name[:model] --max-tokens N [--role reviewer|tester] [--set hard|large] [--repeat N] [--concurrency N]    does this checker catch known bugs?\n  eval compare a.json b.json\n`;
+  return `Everdawn\n\nWithout a command, in a terminal: talk to Everdawn about the project you are in.\n\nCommands:\n  open <owner/name|address|folder>    talk to Everdawn about that project; downloads it from GitHub if needed\n  issue <address|number|file.md> [--repo path] [--provider name[:model]] [--parallel N] [--verify '["npm","test"]'] [--pr]\n      solve an issue with the whole team and put the result on a branch; --pr also pushes it and opens a pull request\n  deliver <run-id> [--branch name] [--pr]    put a finished run on a new branch of your project\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider name[:model]]\n      names: codex, claude, cloud, groq, local; for example claude:claude-sonnet-5-5\n  login [claude|codex]    sign in; claude if you name none\n  health <provider[:model]> [--workspace path]\n  run <run-id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]\n      [--verify '["npm","test"]' [--verify-provider name[:model]] [--no-review]]\n      [--team [--plan-provider …] [--verify-provider …] [--test-provider …]]    planner, one writer, reviewer and tester\n      [--parallel 2-4]    split the work over several writers and merge it; also with --team or --verify\n      [--live-output]    show what every agent does while they work\n  switch <run-id> <provider[:model]>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network] [--approve action,...]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n  watch [--port N] [--host address]    Mission Control: follow the runs in a browser, read-only\n  extension digest <dir>\n  extension add <run-id> <dir>\n  memory list [--repo path]\n  memory add <text> [--global] [--repo path]\n  memory rm <note-id> [--global] [--repo path]\n  eval [--set core|hard|large] [--task id,...]     check the tasks, no model\n  eval --live --provider name[:model] --max-tokens N [--mode baseline|recover|verified|team] [--repeat N] [--set core|hard|large] [--task id,...] [--verify-provider name[:model]] [--concurrency N]\n  eval --live --resume report.json --max-tokens N    run only the attempts that are missing\n  eval review --provider name[:model] --max-tokens N [--role reviewer|tester] [--set hard|large] [--repeat N] [--concurrency N]    does this checker catch known bugs?\n  eval compare a.json b.json\n`;
 }
 
 async function main(argv) {
   const command = argv[0];
   const args = argv.slice(1);
   const values = positional(args);
+  if (!command && process.stdin.isTTY && process.stdout.isTTY) return startShell();
   if (!command || command === "help" || command === "--help") {
     process.stdout.write(usage());
     return;
   }
+  if (command === "open") {
+    if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("open needs a terminal");
+    if (!values[0]) throw new Error("Name a project: open owner/name, its address on GitHub or a folder");
+    return startShell(values[0]);
+  }
   if (command === "create") {
     const run = await createRun(path.resolve(values[0] ?? "."), option(args, "--profile", "edit"), option(args, "--provider", "codex"));
     output({ id: run.id, workspace: run.workspace, profile: run.profile });
+    return;
+  }
+  if (command === "login") {
+    process.exitCode = await login(values[0] ?? "claude");
     return;
   }
   if (command === "health") {
@@ -105,6 +124,26 @@ async function main(argv) {
     let ids = [];
     try { ids = await readdir(path.join(homeDirectory(), "runs")); } catch (error) { if (error.code !== "ENOENT") throw error; }
     output({ runs: ids.sort() });
+    return;
+  }
+  if (command === "watch") {
+    const { port, host } = await serveWatch({ port: count(args, "--port") ?? 4173, host: option(args, "--host", "127.0.0.1") });
+    process.stdout.write(`Mission Control: http://localhost:${port}${host === "127.0.0.1" ? "" : ` (listening on ${host})`}\nCtrl+C stops it; the agents are not affected.\n`);
+    return;
+  }
+  if (command === "issue") {
+    const provider = providerOption(args, "--provider") ?? process.env.EVERDAWN_PROVIDER ?? "claude:claude-haiku-5-5";
+    const { issue, repo } = await loadIssue(values[0], { home: homeDirectory(), repo: option(args, "--repo") });
+    const options = helpers(["--team", ...args]);
+    options.verify.command ??= await detectTests(repo);
+    const run = await createRun(repo, "test", provider);
+    process.stdout.write(`Issue${issue.number ? ` #${issue.number}` : ""}: ${issue.title}\nRun: ${run.id}\n\n`);
+    const result = await perform(run, issueTask(issue), { title: issue.title, maxSteps: count(args, "--max-steps") ?? 30, maxTokens: count(args, "--max-tokens"), maxSeconds: count(args, "--max-seconds"), ...options });
+    if (!result.verified) { output(result); process.exitCode = 1; return; }
+    const delivered = await deliver(run, { issue, branch: option(args, "--branch"), pr: args.includes("--pr") });
+    const text = path.join(run.directory, "pull-request.md");
+    writeFileSync(text, `# ${delivered.title}\n\n${delivered.body}\n`);
+    output({ verified: true, run: run.id, branch: delivered.branch, files: delivered.files, pullRequest: delivered.url ?? text });
     return;
   }
   // Registering extensions is a human CLI action only; the agent's tool surface has no such tool.
@@ -187,12 +226,13 @@ async function runCommand(command, { run, tools, values, args }) {
   if (command === "switch") output(await switchProvider(run, values[1]));
   else if (command === "tool") output(await tools.invoke(values[1], JSON.parse(values[2] ?? "{}"), { operationId: option(args, "--operation-id") }));
   else if (command === "run") {
-    const result = await runAgent(run, tools, values.slice(1).join(" "), {
+    const work = runAgent(run, tools, values.slice(1).join(" "), {
       maxSteps: count(args, "--max-steps"),
       maxTokens: count(args, "--max-tokens"),
       maxSeconds: count(args, "--max-seconds"),
       ...helpers(args),
     });
+    const result = args.includes("--live-output") ? await follow(run, work) : await work;
     output(result);
     if (result.stopped) process.exitCode = 1;
   }
@@ -200,6 +240,7 @@ async function runCommand(command, { run, tools, values, args }) {
     const agents = (await roleLogs(run)).map(({ id, agent, events }) => ({ id, agent, ...tokensUsed(events) }));
     output({ ...await observableState(run), context: contextUsage(await run.log.read()), ...(agents.length ? { agents } : {}) });
   }
+  else if (command === "deliver") output(await deliver(run, { branch: option(args, "--branch"), pr: args.includes("--pr") }));
   else if (command === "history") output(await tools.invoke("history", { limit: Number(option(args, "--limit", 50)) }));
   else if (command === "rollback") output({ checkpoint: await rollback(run, values[1]) });
   else throw new Error(`Unknown command: ${command}`);
