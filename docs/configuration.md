@@ -30,7 +30,7 @@ Write `provider:model` anywhere a provider is accepted (`create`, `switch`, `hea
 
 ## Context budget
 
-Each prompt is fitted to a per-provider token budget (32k for `codex`, `claude` and `cloud`; 8k for `local`; 5k for `groq`, whose free tier allows 8k a minute); set `EVERDAWN_<PROVIDER>_CONTEXT_TOKENS` to change it. The latest tool result and the diff are kept, and older events are summarised to one line each.
+Each prompt is fitted to a per-provider token budget (32k for `codex`, `claude` and `cloud`; 8k for `local`; 5k for `groq`, whose free tier allows 8k a minute); set `EVERDAWN_<PROVIDER>_CONTEXT_TOKENS` to change it. The latest tool result and the diff are kept, and older events are summarised to one line each. Claude keeps the conversation while a run works, so after the first call it gets only what is new; after a provider switch, a failed call or a full budget, it gets the fitted prompt again.
 
 ## Limits
 

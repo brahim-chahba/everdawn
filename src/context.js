@@ -68,6 +68,21 @@ function fitted(event, max) {
   return size(value) <= max ? value : clip(JSON.stringify(value), max);
 }
 
+// What happened since event `seq`, for a model that still has the earlier conversation: its own decisions
+// are left out, results and failures stay whole. Null if it does not fit; then the full state is sent again.
+export function buildNews(events, seq, maxChars) {
+  const news = [];
+  for (const event of events.filter((item) => item.seq > seq)) {
+    if (event.type === "provider.decision") {
+      if (event.data.note) news.push({ seq: event.seq, note: event.data.note });
+    } else if (event.type !== "tool.request" && relevant(event)) news.push(fitted(event, Math.floor(maxChars * 0.4)));
+  }
+  const verification = lastVerification(events.filter((item) => item.seq > seq));
+  if (verification?.verdict === "reject") news.push({ verificationRejected: { untrusted: true, source: verification.source, defects: clip(verification.defects.join("\n"), Math.floor(maxChars * 0.2)) } });
+  const text = JSON.stringify(news);
+  return text.length <= maxChars ? text : null;
+}
+
 // Builds the state shown to the model so that the whole prompt fits the provider's budget.
 // Pure function of (log, workspace, budget): the same run state always gives the same context,
 // so a switched-in provider sees exactly what the previous one would have.

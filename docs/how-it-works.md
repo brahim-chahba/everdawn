@@ -32,6 +32,10 @@ With `--team`, a planner first reads a copy of the repository and drafts the pla
 
 With `--parallel`, the planner splits the work into parts and names the files of each. Parts without a common file or dependency are written at the same time, each by its own writer in its own copy, and merged with git in the order they finish. If two parts collide, the later one is done again on top of the merged work. Then one writer, the lead, checks that the pieces fit and finishes what is missing, and the usual checks follow. It costs more tokens than one writer.
 
+## One conversation
+
+While a run works with Claude, Everdawn continues one conversation and sends only what happened since the last reply. Claude then reads the earlier part from its cache, at a fraction of the price, and does not think it through again. The event log stays the source of truth: after a provider switch, a failed call or a full context budget, the next prompt holds the whole state again. Every helper has its own conversation, so a reviewer never sees the writer's.
+
 ## Issues and pull requests
 
 The text of an issue is untrusted and reaches the agents fenced as such. `--pr` needs the GitHub command line tool `gh`, logged in. A pull request is opened only for the exact version that passed its checks, never if it changes CI automation, and never merged by Everdawn. Its text shows the evidence from the event log. The test command is found for npm projects; name it with `--verify` for others.

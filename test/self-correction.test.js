@@ -240,7 +240,7 @@ test("adapters report real usage, counting Claude's cached tokens as input", asy
   await callProvider("claude", "p", "/w", async () => ({ query }), (usage) => got.push(usage));
   class Codex { startThread() { return { run: async () => ({ finalResponse: "{}", usage: { input_tokens: 100, cached_input_tokens: 40, output_tokens: 7 } }) }; } }
   await callProvider("codex", "p", "/w", async () => ({ Codex }), (usage) => got.push(usage));
-  assert.deepEqual(got, [{ inputTokens: 60, outputTokens: 5 }, { inputTokens: 100, outputTokens: 7 }]);
+  assert.deepEqual(got, [{ inputTokens: 60, outputTokens: 5, cachedTokens: 30 }, { inputTokens: 100, outputTokens: 7, cachedTokens: 40 }]);
 });
 
 test("Codex's strict output, with every unused argument null, works for remember", async () => {

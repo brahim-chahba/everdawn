@@ -107,8 +107,9 @@ export async function login(spec, run = spawn) {
 }
 
 // Adapters report real token counts through `onUsage` when the provider returns them.
-function report(onUsage, input, output) {
-  if (Number.isFinite(input) && Number.isFinite(output)) onUsage({ inputTokens: input, outputTokens: output });
+// `cached` is the part of the input that was read from the provider's cache, at a fraction of the price.
+function report(onUsage, input, output, cached) {
+  if (Number.isFinite(input) && Number.isFinite(output)) onUsage({ inputTokens: input, outputTokens: output, ...(cached > 0 ? { cachedTokens: cached } : {}) });
 }
 
 const CODEX_FEATURES = Object.fromEntries([
@@ -131,11 +132,11 @@ async function codex(prompt, workspace, loadSdk = () => import("@openai/codex-sd
     ...(model ? { model } : {}),
   });
   const turn = await thread.run(prompt, { outputSchema: DECISION_SCHEMA, ...(signal ? { signal } : {}) });
-  report(onUsage, turn.usage?.input_tokens, turn.usage?.output_tokens); // input includes cached tokens
+  report(onUsage, turn.usage?.input_tokens, turn.usage?.output_tokens, turn.usage?.cached_input_tokens); // input includes cached tokens
   return turn.finalResponse;
 }
 
-async function claude(prompt, workspace, loadSdk = () => import("@anthropic-ai/claude-agent-sdk"), onUsage, signal, model = process.env.EVERDAWN_CLAUDE_MODEL) {
+async function claude(prompt, workspace, loadSdk = () => import("@anthropic-ai/claude-agent-sdk"), onUsage, signal, model = process.env.EVERDAWN_CLAUDE_MODEL, conversation = {}) {
   const { query } = await loadSdk();
   const abortController = new AbortController();
   signal?.addEventListener("abort", () => abortController.abort(), { once: true });
@@ -153,16 +154,18 @@ async function claude(prompt, workspace, loadSdk = () => import("@anthropic-ai/c
       strictMcpConfig: true, // else the owner's claude.ai connectors (Gmail, Drive) join the call when they load in time
       maxTurns: 1,
       ...(model ? { model } : {}),
+      ...(conversation.id ? { resume: conversation.id } : {}),
       ...(signal ? { abortController } : {}),
     },
   })) {
     if (message.type === "result") {
       const usage = message.usage; // here cached tokens are counted apart from input_tokens
-      if (usage) report(onUsage, usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0), usage.output_tokens);
+      if (usage) report(onUsage, usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0), usage.output_tokens, usage.cache_read_input_tokens);
       // It tried one of its built-in tools, which are all switched off here; asked again, it answers in JSON.
       if (message.subtype === "error_max_turns") throw new Error("The model called a tool of its own; the reply must be one JSON object in plain text");
       if (message.subtype !== "success" || message.is_error) throw new Error(message.result ?? message.subtype);
       result = message.result;
+      conversation.id = message.session_id;
     }
   }
   if (!result) throw new Error("Claude returned no result");
@@ -217,7 +220,7 @@ async function local(prompt, _workspace, _loadSdk, onUsage, signal, chosen) {
   return response.choices[0]?.message?.content ?? "";
 }
 
-export async function callProvider(spec, prompt, workspace, loadSdk, onUsage = () => {}, signal) {
+export async function callProvider(spec, prompt, workspace, loadSdk, onUsage = () => {}, signal, conversation) {
   const { name, model } = parseProvider(spec);
-  return { codex, claude, cloud, groq, local }[name](prompt, workspace, loadSdk, onUsage, signal, model);
+  return { codex, claude, cloud, groq, local }[name](prompt, workspace, loadSdk, onUsage, signal, model, conversation);
 }
