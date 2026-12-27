@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { runAgent } from "../src/agent.js";
-import { buildNews } from "../src/context.js";
+import { buildContext, buildNews } from "../src/context.js";
 import { callProvider } from "../src/providers.js";
 import { rolePrompt } from "../src/roles.js";
 import { ToolRunner } from "../src/tools.js";
@@ -134,4 +134,15 @@ test("every prompt of an agent that runs commands shows the exact arguments", as
   const part = { number: 1, text: "a", files: ["a.txt"] };
   const options = { task: "task", state: {}, stepsLeft: 5, part, parts: [part] };
   for (const prompt of [prompts[0], rolePrompt("writer", options), rolePrompt("tester", options)]) assert.ok(prompt.includes('args are {"command":["npm","test"]}'));
+});
+
+test("the first prompt names the project's files, and a long list is cut", async () => {
+  const run = await fixture();
+  const { prompts, go } = keeper(run, [final]);
+  await go();
+  assert.ok(prompts[0].includes(String.raw`"files":"a.txt\nb.txt`));
+  await Promise.all(Array.from({ length: 300 }, (_, index) => writeFile(path.join(run.workspace, `a-rather-long-file-name-${index}.txt`), "")));
+  const { files } = await buildContext(run, 20_000);
+  assert.ok(JSON.stringify(files).length <= 2_000);
+  assert.match(files, /truncated/);
 });
