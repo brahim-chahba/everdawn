@@ -7,6 +7,7 @@ import test from "node:test";
 import { runAgent } from "../src/agent.js";
 import { buildNews } from "../src/context.js";
 import { callProvider } from "../src/providers.js";
+import { rolePrompt } from "../src/roles.js";
 import { ToolRunner } from "../src/tools.js";
 import { createRun, switchProvider } from "../src/workspace.js";
 
@@ -125,4 +126,12 @@ test("a cached token takes a tenth of a token from the limit", async () => {
     const result = await runAgent(run, new ToolRunner(run), "task", { providerCall, maxTokens: 10_050 });
     assert.equal(result.stopped, expected);
   }
+});
+
+test("every prompt of an agent that runs commands shows the exact arguments", async () => {
+  const { prompts, go } = keeper(await fixture(), [final]);
+  await go();
+  const part = { number: 1, text: "a", files: ["a.txt"] };
+  const options = { task: "task", state: {}, stepsLeft: 5, part, parts: [part] };
+  for (const prompt of [prompts[0], rolePrompt("writer", options), rolePrompt("tester", options)]) assert.ok(prompt.includes('args are {"command":["npm","test"]}'));
 });
