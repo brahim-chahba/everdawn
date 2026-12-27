@@ -109,6 +109,7 @@ test("Claude adapter disables tools and accepts a successful SDK result", async 
   assert.equal(result, '{"kind":"final","summary":"claude ok"}');
   assert.equal(received.prompt, "portable state");
   assert.equal(received.options.env.CLAUDE_CONFIG_DIR, "/runtime/auth/claude");
+  assert.equal(received.options.env.CLAUDE_CODE_PROMPT_CACHE_TTL, "5m");
   assert.equal(received.options.env.ANTHROPIC_API_KEY, undefined);
   const { env: _env, ...options } = received.options;
   assert.deepEqual(options, {

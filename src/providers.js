@@ -91,6 +91,8 @@ function externalAgentEnv(provider) {
     env.CODEX_HOME = path.resolve(process.env.EVERDAWN_CODEX_HOME ?? path.join(authRoot, "codex"));
   } else {
     env.CLAUDE_CONFIG_DIR = path.resolve(process.env.EVERDAWN_CLAUDE_CONFIG_DIR ?? path.join(authRoot, "claude"));
+    // With a subscription the default is one hour, which costs 60% more to write; steps are seconds apart.
+    env.CLAUDE_CODE_PROMPT_CACHE_TTL ??= "5m";
   }
   return env;
 }
