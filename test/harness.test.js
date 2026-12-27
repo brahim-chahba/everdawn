@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { chmod, mkdtemp, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { contextUsage, estimateTokens, runAgent } from "../src/agent.js";
@@ -228,7 +229,7 @@ test("autonomous runs never get network, even with --approve-network on the CLI"
   try {
     const { spawn } = await import("node:child_process");
     const cli = fileURLToPath(new URL("../src/cli.js", import.meta.url));
-    const child = spawn(process.execPath, [cli, "run", run.id, "fetch something", "--approve-network", "--max-steps", "2"], {
+    const child = spawn(process.execPath, [cli, "run", run.id, "fetch something", "--max-steps", "2"], {
       env: {
         ...process.env,
         EVERDAWN_HOME: home,
@@ -473,4 +474,20 @@ test("reading several files is one step, but each file is checked and logged on 
   await assert.rejects(tools.invoke("read", { paths: ["../../run.json"] }), /escapes workspace/);
   await assert.rejects(tools.invoke("read", { paths: [] }), /1 to 12 files/);
   await assert.rejects(tools.invoke("read", { paths: "hello.txt" }), /1 to 12 files/);
+});
+
+test("a mistyped or incomplete option stops the command", () => {
+  const cli = fileURLToPath(new URL("../src/cli.js", import.meta.url));
+  const refused = (...args) => {
+    const { status, stderr } = spawnSync(process.execPath, [cli, ...args], { encoding: "utf8" });
+    assert.equal(status, 1, args.join(" "));
+    return JSON.parse(stderr).error;
+  };
+  assert.match(refused("create", ".", "--profil", "read-only"), /Unknown option for create: --profil\. It takes --profile/);
+  assert.match(refused("run", "some-run", "task", "--max-token", "1000"), /Unknown option for run: --max-token\./);
+  assert.match(refused("run", "some-run", "task", "--approve-network"), /Unknown option for run: --approve-network\./);
+  assert.match(refused("eval", "--tasks", "bugfix-pagination"), /Unknown option for eval: --tasks\./);
+  assert.match(refused("status", "some-run", "--all"), /It takes no options/);
+  assert.match(refused("eval", "--live", "--max-tokens", "--set", "hard"), /--max-tokens needs a value/);
+  assert.match(refused("eval", "--set"), /--set needs a value/);
 });

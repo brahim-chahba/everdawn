@@ -175,7 +175,7 @@ test("the CLI refuses a team it cannot run", async () => {
   refuse(["--team"], /create the run with --profile test/);
   refuse(["--plan-provider", "claude"], /need --team/);
   refuse(["--team", "--no-review"], /always reviews/);
-  refuse(["--team", "--test-provider"], /Unknown provider/);
+  refuse(["--team", "--test-provider"], /--test-provider needs a value/);
   assert.equal((await events(run, "provider.call.started")).length, 0);
 });
 
