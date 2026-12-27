@@ -1,0 +1,1 @@
+A person we removed from a team could still open its folder for hours, and yesterday someone could edit a file that they cannot even read. Support blames src/cache.js. Find every cause and make the access checks follow docs/access.md completely. Keep the functions that src/index.js exports.

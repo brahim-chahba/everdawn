@@ -1,0 +1,1 @@
+Since the summer sale, shows are sometimes sold beyond their last seat, and a few customers were charged twice. Support thinks src/seats.js counts wrong. Find the causes and make the booking follow docs/booking.md completely, without changing the functions' names or arguments.

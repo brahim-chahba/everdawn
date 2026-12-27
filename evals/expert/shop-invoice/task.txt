@@ -1,0 +1,1 @@
+The accountant found invoices whose lines do not add up to the total, and a customer who returned everything one piece at a time got one cent too much back. Our guess is src/money.js. Find the causes and make invoices and refunds follow docs/invoice.md completely. Keep the exported functions and src/receipt.js working.

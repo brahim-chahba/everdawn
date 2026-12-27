@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import os from "node:os";
 import path from "node:path";
 import { CORPUS } from "../evals/corpus.js";
+import { EXPERT } from "../evals/expert.js";
 import { HARD } from "../evals/hard.js";
 import { LARGE } from "../evals/large.js";
 import { createBudget, runAgent, tokensUsed } from "./agent.js";
@@ -20,7 +21,7 @@ export const MODES = Object.freeze({
   verified: { verify: { review: true } },
   team: { plan: {}, verify: { review: true, test: true } },
 });
-const SETS = { core: CORPUS, hard: HARD, large: LARGE };
+const SETS = { core: CORPUS, hard: HARD, large: LARGE, expert: EXPERT };
 const MAX_SKIPS = 3;
 const PROVIDER_DOWN = new Set(["configuration", "logged-out", "quota"]);
 

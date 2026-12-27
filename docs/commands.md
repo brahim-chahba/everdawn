@@ -40,7 +40,7 @@ Ctrl+C stops the agents; twice leaves.
 | `issue <address, number or file.md> [--repo path] [--parallel N] [--pr]` | The whole team solves an issue and puts the result on a branch |
 | `deliver <id> [--branch name] [--pr]` | Put a finished run on a new branch, or in a pull request |
 | `watch [--port N]` | Mission Control in the browser |
-| `eval`, `eval --live --provider … --max-tokens N [--mode …] [--repeat N] [--set core\|hard\|large]` | Check the evaluation tasks; measure an agent on them |
+| `eval`, `eval --live --provider … --max-tokens N [--mode …] [--repeat N] [--set core\|hard\|large\|expert]` | Check the evaluation tasks; measure an agent on them |
 | `eval compare a.json b.json` | Compare two reports |
 | `eval review --provider … --max-tokens N` | Test whether a model catches known bugs as reviewer |
 | `tool <id> <tool> '<json>' [--approve-network] [--approve action,…]` | One manual, human-approved tool call |

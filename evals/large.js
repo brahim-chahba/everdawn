@@ -1,18 +1,7 @@
-import { readFileSync, readdirSync } from "node:fs";
-import path from "node:path";
+import { readSet } from "./folders.js";
 
-// Larger tasks: a small project each, with written rules spread over several documents and files. They
-// live in folders: task.txt, before/ (what the agent gets), after/ (the files a correct solution
-// changes) and accept.js (the hidden check). Everything checked is stated in the task or its documents.
-const ROOT = path.join(import.meta.dirname, "large");
-
-function readTree(directory) {
-  const files = readdirSync(directory, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
-  return Object.fromEntries(files.map((entry) => {
-    const file = path.join(entry.parentPath, entry.name);
-    return [path.relative(directory, file).split(path.sep).join("/"), readFileSync(file, "utf8")];
-  }).sort(([a], [b]) => (a < b ? -1 : 1)));
-}
+// Larger tasks: a small project each, with written rules spread over several documents and files.
+// Everything checked is stated in the task or its documents.
 
 // The solution with one realistic mistake each, to test the checkers. `names` recognises a report about
 // that mistake.
@@ -43,21 +32,4 @@ const FLAWS = {
   ],
 };
 
-export const LARGE = readdirSync(ROOT).sort().map((name) => {
-  const directory = path.join(ROOT, name);
-  const files = readTree(path.join(directory, "before"));
-  const solution = Object.fromEntries(Object.entries(readTree(path.join(directory, "after"))).filter(([file, text]) => files[file] !== text));
-  return {
-    id: `large-${name}`,
-    task: readFileSync(path.join(directory, "task.txt"), "utf8").trim(),
-    maxSteps: 40,
-    files,
-    accept: readFileSync(path.join(directory, "accept.js"), "utf8"),
-    solution,
-    flawed: FLAWS[name].map(({ bug, names, file, from, to }) => {
-      const text = solution[file] ?? files[file];
-      if (text.split(from).length !== 2) throw new Error(`Flaw does not apply: ${name}: ${bug}`);
-      return { bug, names, files: { ...solution, [file]: text.replace(from, () => to) } };
-    }),
-  };
-});
+export const LARGE = readSet("large", FLAWS);
