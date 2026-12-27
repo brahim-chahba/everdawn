@@ -23,6 +23,9 @@ export function tokensUsed(events) {
   };
 }
 
+// What a call takes from a token limit. A cached token counts a tenth, about its share of the price.
+const charge = ({ inputTokens, outputTokens, cachedTokens = 0 }) => Math.ceil(inputTokens - cachedTokens * 0.9 + outputTokens);
+
 // Limits for one run, shared with its helpers. Tokens are checked before each call, so a call in
 // flight can overshoot them by its output; time and `signal` (the owner stops it) also cut off the call in flight.
 export function createBudget({ maxTokens = Infinity, maxSeconds = Infinity, signal } = {}) {
@@ -264,7 +267,7 @@ export async function runAgent(run, tools, task, options = {}) {
     conversation.seq = events.at(-1)?.seq ?? 0;
     if (budget.signal?.aborted) return stop("stopped-by-owner", step - 1);
     if (Date.now() >= budget.deadline) return stop("time-limit", step - 1);
-    if (budget.spent + Math.ceil(conversation.chars / 4) > budget.maxTokens) return stop("token-limit", step - 1);
+    if (budget.spent + charge({ inputTokens: Math.ceil(conversation.chars / 4), cachedTokens: news ? (conversation.chars - prompt.length) / 4 : 0, outputTokens: 0 }) > budget.maxTokens) return stop("token-limit", step - 1);
     const startedAt = Date.now();
     await run.log.append("provider.call.started", {
       provider,
@@ -290,13 +293,13 @@ export async function runAgent(run, tools, task, options = {}) {
       badCalls = 0;
       lostConnections = 0;
       busyWaits = 0;
-      budget.spent += usage.inputTokens + usage.outputTokens;
+      budget.spent += charge(usage);
       await run.log.append("provider.call.completed", { provider, step, elapsedMs: Date.now() - startedAt, usage });
     } catch (error) {
       const failure = normalizedProviderFailure(error);
       if (!answered) conversation = {}; // nobody knows what the provider kept of it
       const busy = failure.category === "busy"; // refused before any work, so nothing was billed
-      if (!busy) budget.spent += usage.inputTokens + usage.outputTokens; // a failed call may still have been billed
+      if (!busy) budget.spent += charge(usage); // a failed call may still have been billed
       await run.log.append("provider.call.failed", {
         provider,
         step,

@@ -112,3 +112,17 @@ test("the Claude adapter resumes the conversation it started", async () => {
   for (const prompt of ["first", "second"]) await callProvider("claude", prompt, "/w", async () => ({ query }), undefined, undefined, conversation);
   assert.deepEqual(seen, [undefined, "abc"]);
 });
+
+test("a cached token takes a tenth of a token from the limit", async () => {
+  for (const [cachedTokens, expected] of [[0, "token-limit"], [9_000, undefined]]) {
+    const run = await fixture();
+    let calls = 0;
+    const providerCall = async (_spec, _prompt, _workspace, _sdk, onUsage) => {
+      onUsage({ inputTokens: 10_000, outputTokens: 100, cachedTokens });
+      calls += 1;
+      return JSON.stringify(calls === 1 ? tool("1", "read", { path: "a.txt" }) : final);
+    };
+    const result = await runAgent(run, new ToolRunner(run), "task", { providerCall, maxTokens: 10_050 });
+    assert.equal(result.stopped, expected);
+  }
+});
