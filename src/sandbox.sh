@@ -68,12 +68,13 @@ unshare --user --map-root-user --mount --pid --fork $net_args sh -eu -c '
   [ ! -e /lib ] || ln -s usr/lib "$root/lib"
   [ ! -e /lib64 ] || ln -s usr/lib64 "$root/lib64"
   set +e
-  start=$(date +%s)
+  # Not `date`: the wall clock can jump back, on WSL by a second a minute, and a timeout then looked like a kill.
+  start=$(cut -d. -f1 /proc/uptime)
   HOME=/tmp PATH=/usr/local/bin:/usr/sbin:/usr/bin:/bin /usr/sbin/chroot "$root" /usr/bin/env -i \
     HOME=/tmp PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 \
     /bin/sh -c '\''cd /workspace && exec /usr/bin/setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs /usr/bin/prlimit --cpu=60:61 --as=2147483648 --fsize=67108864 --nofile=256 --nproc=256 /usr/bin/timeout -s KILL '\''"$timeout_s"'\'' "$@"'\'' sh "$@" 3>&-
   code=$?
-  elapsed=$(( $(date +%s) - start ))
+  elapsed=$(( $(cut -d. -f1 /proc/uptime) - start ))
   set -e
   if [ "$(df -k --output=avail "$root/workspace" | tail -n 1)" -lt 1024 ]; then
     echo "sandbox: workspace quota exceeded (${quota_mb} MiB); changes discarded" >&2
