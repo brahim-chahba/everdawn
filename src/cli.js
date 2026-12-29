@@ -35,6 +35,36 @@ function option(args, name, fallback) {
 
 const flags = new Set(["--approve-network", "--global", "--live", "--live-output", "--no-review", "--pr", "--team"]);
 
+const HELPERS = ["--parallel", "--verify", "--no-review", "--plan-provider", "--verify-provider", "--test-provider"];
+const LIMITS = ["--max-steps", "--max-tokens", "--max-seconds"];
+const OPTIONS = {
+  open: [], login: [], runs: [], extension: [], status: [], switch: [], rollback: [],
+  create: ["--profile", "--provider"],
+  health: ["--workspace"],
+  watch: ["--port", "--host"],
+  issue: ["--repo", "--provider", "--branch", "--pr", "--team", ...HELPERS, ...LIMITS],
+  run: ["--team", "--live-output", ...HELPERS, ...LIMITS],
+  deliver: ["--branch", "--pr"],
+  tool: ["--operation-id", "--approve-network", "--approve"],
+  history: ["--limit"],
+  memory: ["--global", "--repo"],
+  eval: ["--live", "--set", "--task", "--provider", "--mode", "--repeat", "--max-tokens", "--concurrency", "--resume", "--role", ...HELPERS.filter((name) => name.endsWith("-provider"))],
+};
+
+// A mistyped option must never be ignored: it could be the one that sets the rights or the token limit.
+function checkOptions(command, args) {
+  if (!Object.hasOwn(OPTIONS, command)) return;
+  const known = OPTIONS[command];
+  for (let index = 0; index < args.length; index += 1) {
+    const name = args[index];
+    if (!name.startsWith("--")) continue;
+    if (!known.includes(name)) throw new Error(`Unknown option for ${command}: ${name}. ${known.length ? `It takes ${known.join(", ")}` : "It takes no options"}`);
+    if (flags.has(name)) continue;
+    index += 1;
+    if (args[index] === undefined || args[index].startsWith("--")) throw new Error(`${name} needs a value`);
+  }
+}
+
 function positional(args) {
   const values = [];
   for (let index = 0; index < args.length; index += 1) {
@@ -100,6 +130,7 @@ async function main(argv) {
     process.stdout.write(usage());
     return;
   }
+  checkOptions(command, args);
   if (command === "open") {
     if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("open needs a terminal");
     if (!values[0]) throw new Error("Name a project: open owner/name, its address on GitHub or a folder");

@@ -467,7 +467,7 @@ test("the CLI refuses a live eval without a cap and malformed verification flags
     [["eval", "--live", "--provider", "local", "--max-tokens", "lots"], /positive whole number/],
     [["run", run.id, "task", "--verify", "npm test"], /JSON array/],
     [["run", run.id, "task", "--no-review"], /need --verify/],
-    [["run", run.id, "task", "--max-tokens"], /positive whole number/],
+    [["run", run.id, "task", "--max-tokens"], /--max-tokens needs a value/],
   ];
   for (const [args, message] of refused) {
     const result = cliRun(...args);
