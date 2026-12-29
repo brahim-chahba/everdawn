@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { runAgent } from "../src/agent.js";
-import { deliver } from "../src/deliver.js";
+import { deliver, selfStarting } from "../src/deliver.js";
 import { createProject, detectTests, issueTask, loadIssue, openProject } from "../src/issue.js";
 import { clean, wrap } from "../src/screen.js";
 import { MODES, suggest } from "../src/shell.js";
@@ -68,6 +68,15 @@ test("unverified work and changed automation never become a pull request", async
   await work(second.run, [write(".github/workflows/ci.yml", "on: push\n"), { kind: "final", summary: "" }]);
   await assert.rejects(deliver(second.run, { pr: true }), /edits automation .*ci\.yml/);
   assert.equal(git(second.source, "branch", "--list", "everdawn/*"), "");
+
+  // Names that git would quote, a link instead of a folder, and files that run on the owner's computer.
+  for (const file of [".github/workflows/é.yml", '.github/workflows/a"b.yml', "sub/.claude/settings.json", ".vscode/tasks.json", "AGENTS.md", ".husky/pre-commit"]) {
+    const { run } = await fixture();
+    await work(run, [write(file, "x\n"), { kind: "final", summary: "" }]);
+    await assert.rejects(deliver(run, { pr: true }), /edits automation/, file);
+    assert.deepEqual((await deliver(run)).automation, [file], "a branch is made, with a warning");
+  }
+  assert.deepEqual(selfStarting([".claude", "docs/claude/settings.json", "src/agents.js", "vscode/tasks.json"]), [".claude"]);
 
   const third = await fixture();
   await assert.rejects(deliver(third.run), /nothing to deliver/);

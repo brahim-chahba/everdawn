@@ -6,6 +6,12 @@ import { checkpoint, execute, git } from "./workspace.js";
 // Files that make a server run code as soon as they are pushed, with the repository's secrets in reach.
 const AUTOMATION = /^(\.github\/(workflows|actions)\/|\.gitlab-ci\.yml$|\.circleci\/|Jenkinsfile$|azure-pipelines\.yml$)/i;
 
+// Files that a program on the owner's computer runs or obeys by itself: when an editor opens the folder, an
+// agent starts, or git commits. Writing one is how an agent gets out of a sandbox.
+const SELF_STARTING = /(^|\/)(\.(claude|codex|cursor|gemini|agents|vscode|idea|devcontainer|husky|githooks)(\/|$)|\.(mcp\.json|envrc|cursorrules|pre-commit-config\.yaml|gitmodules)$|(CLAUDE(\.local)?|AGENTS(\.override)?|GEMINI)\.md$|\.?lefthook(-local)?\.(ya?ml|toml|json)$)/i;
+
+export const selfStarting = (files) => files.filter((file) => AUTOMATION.test(file) || SELF_STARTING.test(file));
+
 // Model text must not notify people or close other issues when it lands on GitHub.
 const harmless = (text) => String(text ?? "").replace(/@(?=[\w-])/g, "@\u200b").replace(/#(?=\d)/g, "#\u200b");
 
@@ -63,10 +69,10 @@ export async function deliver(run, { branch, pr = false, issue, title } = {}) {
   if (pr && !checked) throw new Error("Only work that passed its checks can become a pull request");
   // Exactly the version that was checked, whatever happened in the workspace since.
   const commit = checked?.commit ?? await checkpoint(run, "deliver");
-  const files = (await git(run.workspace, ["diff", "--name-only", run.baseHead, commit])).split("\n").filter(Boolean);
+  const files = (await git(run.workspace, ["diff", "--name-only", "--no-renames", "-z", run.baseHead, commit])).split("\0").filter(Boolean);
   if (!files.length) throw new Error("There is nothing to deliver: no file changed");
-  const automation = files.filter((file) => AUTOMATION.test(file));
-  if (pr && automation.length) throw new Error(`This change edits automation that runs as soon as it is pushed (${automation.join(", ")}). Read it, then push the branch yourself`);
+  const automation = selfStarting(files);
+  if (pr && automation.length) throw new Error(`This change edits automation that programs run or obey by themselves (${automation.map((file) => JSON.stringify(file)).join(", ")}). Read it, then push the branch yourself`);
   const heading = (title ?? issue?.title ?? own[0]?.data.title ?? own[0]?.data.task ?? "Change by Everdawn").replace(/\s+/g, " ").slice(0, 70);
   const name = branch ?? `everdawn/${[issue?.number, slug(heading) || run.id].filter(Boolean).join("-")}`;
   const existing = await git(run.source, ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`], false);
@@ -86,7 +92,7 @@ export async function deliver(run, { branch, pr = false, issue, title } = {}) {
     await git(run.workspace, ["update-ref", "-d", ref], false);
     await git(run.source, ["update-ref", "-d", ref], false);
   }
-  const result = { branch: name, commit: made, verified: Boolean(checked), files };
+  const result = { branch: name, commit: made, verified: Boolean(checked), files, ...(automation.length ? { automation } : {}) };
   if (checked) {
     const stat = await git(run.workspace, ["diff", "--stat", run.baseHead, commit]);
     result.title = heading;

@@ -28,7 +28,8 @@ export function execute(command, args, { maxOutput = Infinity, ...options } = {}
 
 // Workspace content is untrusted. `-c` outranks repo config and is inherited by the git
 // processes spawned for nested repositories, so a planted fsmonitor never runs on the host.
-const hostGitConfig = ["-c", "core.fsmonitor=false"];
+// Without quotePath=false git writes "caf\303\251.txt" for café.txt, a name nobody can open.
+const hostGitConfig = ["-c", "core.fsmonitor=false", "-c", "core.quotePath=false"];
 
 async function git(cwd, args, check = true) {
   // status and diff would enter a submodule and run the filters of its workspace-controlled config; no `-c` stops that.
