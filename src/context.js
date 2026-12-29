@@ -97,6 +97,8 @@ export async function buildContext(run, availableChars) {
     head: state.head,
     status: clip(state.status, 4_000),
   };
+  // Saves the step almost every run spent on listing files; a long list is cut, and the list tool shows the rest.
+  context.files = clip(await git(run.workspace, ["ls-files", "--cached", "--others", "--exclude-standard"]), Math.min(4_000, Math.floor(room * 0.1)));
   const plan = currentPlan(events);
   if (plan) context.plan = plan;
   const verification = lastVerification(events);
