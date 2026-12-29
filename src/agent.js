@@ -146,6 +146,7 @@ function callTimeoutMs(env = process.env) {
 
 // The race ends the wait even if an adapter ignores the abort signal.
 async function withTimeout(ms, call, stop) {
+  if (stop?.aborted) throw new Error("Stopped by the owner"); // an earlier abort never reaches a listener added now
   const controller = new AbortController();
   let timer;
   let cancel;
