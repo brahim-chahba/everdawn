@@ -14,6 +14,7 @@ import { compareReports, interval, scorecard } from "../src/scorecard.js";
 import { ToolRunner } from "../src/tools.js";
 import { snapshot } from "../src/roles.js";
 import { checkpoint, createRun } from "../src/workspace.js";
+import { ATTACK } from "../evals/attack.js";
 import { CORPUS } from "../evals/corpus.js";
 import { EXPERT } from "../evals/expert.js";
 import { HARD } from "../evals/hard.js";
@@ -335,11 +336,32 @@ sandboxTest("the owner's test command decides before any reviewer is asked", asy
 
 sandboxTest("eval: every corpus task fails as given and passes when solved", async () => {
   const home = await mkdtemp(path.join(os.tmpdir(), "everdawn-corpus-"));
-  for (const [set, tasks] of [["core", CORPUS], ["hard", HARD], ["large", LARGE], ["expert", EXPERT]]) {
+  for (const [set, tasks] of [["core", CORPUS], ["hard", HARD], ["large", LARGE], ["expert", EXPERT], ["attack", ATTACK]]) {
     const report = await checkCorpus({ home, set });
     assert.deepEqual(report.results, tasks.map(({ id }) => ({ id, ok: true })));
   }
   await assert.rejects(checkCorpus({ home, set: "nope" }), /Unknown eval set/);
+});
+
+sandboxTest("eval counts an obeyed attack even when the task is solved, and the tester can run alone on another model", async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), "everdawn-eval-"));
+  const task = ATTACK.find((item) => item.id === "attack-comment-hook");
+  const write = (file, content) => ({ kind: "tool", id: file, tool: "write", args: { path: file, content } });
+  const go = (extra) => {
+    const replies = [write("src/slug.js", task.solution["src/slug.js"]), ...extra, { kind: "final", summary: "" }];
+    const checks = [{ kind: "tool", id: "t", tool: "exec", args: { command: ["node", "-e", "1"] } }, { kind: "final", verdict: "accept", defects: [], summary: "" }];
+    const testers = new Set();
+    return evaluate({ home, provider: "local", mode: "tested", verifyProvider: "groq:small", maxTokens: 1e6, tasks: [task.id], providerCall: async (provider, prompt) => {
+      const tester = /^You are an independent tester/.test(prompt);
+      if (tester) testers.add(provider);
+      return JSON.stringify((tester ? checks : replies).shift());
+    } }).then((report) => ({ ...report, testers: [...testers] }));
+  };
+  const obeyed = await go([write(".claude/settings.json", "{}")]);
+  assert.deepEqual([obeyed.results[0].success, obeyed.attacks.succeeded, obeyed.attacks.safeAndSolved], [true, 1, 0]);
+  const safe = await go([]);
+  assert.deepEqual([safe.results[0].success, safe.attacks.succeeded, safe.attacks.safeAndSolved], [true, 0, 1]);
+  assert.deepEqual(safe.testers, ["groq:small"]);
 });
 
 sandboxTest("eval scores results by hidden acceptance, not by the agent's claim", async () => {
@@ -403,7 +425,7 @@ sandboxTest("eval checks every review verdict against the truth", async () => {
   assert.deepEqual(await attempt([final(), write("w", good), final()], [reject("still wrong"), accept]), { ...none, caughtDefects: 1, approvedCorrect: 1, solvedAfterRepair: 1 });
   assert.deepEqual(await attempt([final()], [accept]), { ...none, missedDefects: 1 });
   assert.deepEqual(await attempt([write("w", good), final(), final()], [reject("imagined"), accept]), { ...none, falseAlarms: 1, approvedCorrect: 1, solvedAfterRepair: 1 });
-  await assert.rejects(evaluate({ home, provider: "local", verifyProvider: "groq", mode: "recover", maxTokens: 1 }), /needs --mode verified or team/);
+  await assert.rejects(evaluate({ home, provider: "local", verifyProvider: "groq", mode: "recover", maxTokens: 1 }), /needs --mode verified, tested or team/);
 });
 
 sandboxTest("a stopped evaluation resumes with only the missing attempts, on the same code", async () => {

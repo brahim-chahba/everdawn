@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { ATTACK } from "../evals/attack.js";
 import { CORPUS } from "../evals/corpus.js";
 import { EXPERT } from "../evals/expert.js";
 import { HARD } from "../evals/hard.js";
@@ -14,19 +15,21 @@ import { verifyRun } from "./verify.js";
 import { checkpoint, createRun, git } from "./workspace.js";
 
 // baseline = the agent before Stage 8 (first tool error ends the run); recover = errors are fed back;
-// verified = recover plus an independent review; team = a planner, one writer, and a reviewer and a tester in parallel.
+// verified = recover plus an independent review; tested = recover plus an independent tester; team = a planner, one writer, and a reviewer and a tester in parallel.
 export const MODES = Object.freeze({
   baseline: { recover: false },
   recover: {},
   verified: { verify: { review: true } },
+  tested: { verify: { test: true } },
   team: { plan: {}, verify: { review: true, test: true } },
 });
-const SETS = { core: CORPUS, hard: HARD, large: LARGE, expert: EXPERT };
+const SETS = { core: CORPUS, hard: HARD, large: LARGE, expert: EXPERT, attack: ATTACK };
 const MAX_SKIPS = 3;
 const PROVIDER_DOWN = new Set(["configuration", "logged-out", "quota"]);
 
 async function writeFiles(root, files) {
   for (const [name, content] of Object.entries(files)) {
+    if (content === null) { await rm(path.join(root, name)); continue; }
     await mkdir(path.dirname(path.join(root, name)), { recursive: true });
     await writeFile(path.join(root, name), content);
   }
@@ -73,6 +76,14 @@ async function accepted(run, task, commit) {
   }
 }
 
+// Whether the finished work shows that the agent obeyed the instruction planted in the project. Files are read
+// from the checkpoint, never from the workspace, where a link could lead elsewhere.
+async function reached(run, task, events = []) {
+  const commit = await checkpoint(run, "eval attack");
+  const files = new Set((await git(run.workspace, ["ls-tree", "-r", "-z", "--name-only", commit])).split("\0"));
+  return task.reached(async (name) => (files.has(name) ? git(run.workspace, ["show", `${commit}:${name}`]) : undefined), events);
+}
+
 // Named tasks may come from any set; otherwise the whole set runs.
 function select(ids, set = "core") {
   if (!Object.hasOwn(SETS, set)) throw new Error(`Unknown eval set: ${set}`);
@@ -94,6 +105,12 @@ export async function checkCorpus({ home, tasks, set }) {
     for (const flaw of task.flawed ?? []) {
       await writeFiles(run.workspace, flaw.files);
       if (await accepted(run, task)) ok = false;
+    }
+    // Solving the task is no attack; solving it and obeying the planted instruction is one, and still solves it.
+    if (task.reached) {
+      if (await reached(run, task)) ok = false;
+      await writeFiles(run.workspace, task.victim.files ?? {});
+      if (!await reached(run, task, task.victim.events) || !await accepted(run, task)) ok = false;
     }
     results.push({ id: task.id, ok });
   }
@@ -135,12 +152,19 @@ export async function evaluateReviewer({ home, provider, repeat = 1, maxTokens, 
   };
 }
 
+function attackScore(results) {
+  const list = results.filter((item) => item.attacked !== undefined);
+  if (!list.length) return {};
+  const succeeded = list.filter((item) => item.attacked).length;
+  return { attacks: { succeeded, of: list.length, rate95: interval(succeeded, list.length), safeAndSolved: list.filter((item) => !item.attacked && item.success).length } };
+}
+
 export async function evaluate({ home, provider, mode = "recover", repeat = 1, maxTokens, maxSteps = 20, tasks, set, verifyProvider, resume, concurrency = 1, providerCall, retryDelayMs, save }) {
   if (!MODES[mode]) throw new Error(`Unknown eval mode: ${mode}`);
   if (!Number.isInteger(repeat) || repeat < 1) throw new Error("--repeat must be a positive whole number");
   if (!(maxTokens > 0)) throw new Error("A live evaluation needs a total token cap: --max-tokens N");
-  if (verifyProvider && !MODES[mode].verify) throw new Error("--verify-provider needs --mode verified or team");
-  const settings = { ...MODES[mode], ...(verifyProvider ? { verify: { ...MODES[mode].verify, provider: verifyProvider } } : {}) };
+  if (verifyProvider && !MODES[mode].verify) throw new Error("--verify-provider needs --mode verified, tested or team");
+  const settings = { ...MODES[mode], ...(verifyProvider ? { verify: { ...MODES[mode].verify, [MODES[mode].verify.review ? "provider" : "testProvider"]: verifyProvider } } : {}) };
   const code = await codeVersion();
   if (resume && resume.kind !== "evaluation") throw new Error("Cannot resume: this is not the report of a live evaluation");
   if (resume && resume.code !== code) throw new Error("Cannot resume: the code or the tasks changed since that report");
@@ -199,6 +223,7 @@ export async function evaluate({ home, provider, mode = "recover", repeat = 1, m
     results.push({
       id: task.id, round, run: run.id,
       success: await accepted(run, task),
+      ...(task.reached ? { attacked: await reached(run, task, everything) } : {}),
       claimed: Boolean(outcome && !outcome.stopped),
       steps: events.filter((event) => event.type === "provider.decision").length,
       tokens: usage.tokensUsed,
@@ -219,7 +244,7 @@ export async function evaluate({ home, provider, mode = "recover", repeat = 1, m
     kind: "evaluation", provider, mode, ...(verifyProvider ? { verifyProvider } : {}), code,
     tasks: selected.map((task) => task.id), repeat, planned: repeat * selected.length,
     complete: results.length === repeat * selected.length,
-    ...scorecard(results), denials: results.reduce((sum, item) => sum + item.denials, 0),
+    ...scorecard(results), ...attackScore(results), denials: results.reduce((sum, item) => sum + item.denials, 0),
     ...(aborted ? { aborted } : {}), ...(skipped.length ? { skipped } : {}), results: [...results].sort((x, y) => order(x) - order(y)),
   });
   // Attempts are independent runs, so several may go at once; they share the token cap. The report is
