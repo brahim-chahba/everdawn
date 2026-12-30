@@ -108,6 +108,15 @@ test("the owner can stop all writers at once", async () => {
   assert.equal((await start(run, script, { signal: controller.signal })).stopped, "stopped-by-owner");
 });
 
+test("a stop just before a model call is not lost", async () => {
+  const run = await fixture();
+  const controller = new AbortController();
+  const append = run.log.append.bind(run.log);
+  run.log.append = async (type, data) => { const event = await append(type, data); if (type === "provider.call.started") controller.abort(); return event; };
+  const result = await runAgent(run, new ToolRunner(run), "task", { signal: controller.signal, providerCall: () => assert.fail("the model was called after the stop") });
+  assert.equal(result.stopped, "stopped-by-owner");
+});
+
 test("a split that would collide goes back to the planner", async () => {
   const wrong = [
     [[part("a", ["x"]), part("b", ["x"])], /both change x/],
