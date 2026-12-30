@@ -174,7 +174,7 @@ async function main(argv) {
     const delivered = await deliver(run, { issue, branch: option(args, "--branch"), pr: args.includes("--pr") });
     const text = path.join(run.directory, "pull-request.md");
     writeFileSync(text, `# ${delivered.title}\n\n${delivered.body}\n`);
-    output({ verified: true, run: run.id, branch: delivered.branch, files: delivered.files, pullRequest: delivered.url ?? text });
+    output({ verified: true, run: run.id, branch: delivered.branch, files: delivered.files, automation: delivered.automation, pullRequest: delivered.url ?? text });
     return;
   }
   // Registering extensions is a human CLI action only; the agent's tool surface has no such tool.

@@ -77,6 +77,10 @@ export function assertProvider(spec) {
   parseProvider(spec);
 }
 
+// Codex and Claude read settings, hooks and MCP servers from the folder they start in, and run them on the
+// host. So they start in Everdawn's own folder, never in a workspace, where the agent could have written them.
+const START_FOLDER = import.meta.dirname;
+
 function configurationError(message) {
   return Object.assign(new Error(message), { code: "EVERDAWN_CONFIGURATION" });
 }
@@ -119,13 +123,14 @@ const CODEX_FEATURES = Object.fromEntries([
   "browser_use", "browser_use_external", "in_app_browser", "computer_use", "image_generation",
 ].map((name) => [name, false]));
 
-async function codex(prompt, workspace, loadSdk = () => import("@openai/codex-sdk"), onUsage, signal, model = process.env.EVERDAWN_CODEX_MODEL) {
+async function codex(prompt, _workspace, loadSdk = () => import("@openai/codex-sdk"), onUsage, signal, model = process.env.EVERDAWN_CODEX_MODEL) {
   const { Codex } = await loadSdk();
   // AGENTS.md is repository text, never instructions. Codex's own tools are off: its read-only sandbox still
   // reads every file of this user, past our gate, sandbox and log.
   const client = new Codex({ env: externalAgentEnv("codex"), config: { project_doc_max_bytes: 0, features: CODEX_FEATURES } });
   const thread = client.startThread({
-    workingDirectory: workspace,
+    workingDirectory: START_FOLDER,
+    skipGitRepoCheck: true, // an installed Everdawn is not a git repository
     sandboxMode: "read-only",
     networkAccessEnabled: false,
     webSearchMode: "disabled",
@@ -138,7 +143,7 @@ async function codex(prompt, workspace, loadSdk = () => import("@openai/codex-sd
   return turn.finalResponse;
 }
 
-async function claude(prompt, workspace, loadSdk = () => import("@anthropic-ai/claude-agent-sdk"), onUsage, signal, model = process.env.EVERDAWN_CLAUDE_MODEL, conversation = {}) {
+async function claude(prompt, _workspace, loadSdk = () => import("@anthropic-ai/claude-agent-sdk"), onUsage, signal, model = process.env.EVERDAWN_CLAUDE_MODEL, conversation = {}) {
   const { query } = await loadSdk();
   const abortController = new AbortController();
   signal?.addEventListener("abort", () => abortController.abort(), { once: true });
@@ -146,7 +151,7 @@ async function claude(prompt, workspace, loadSdk = () => import("@anthropic-ai/c
   for await (const message of query({
     prompt,
     options: {
-      cwd: workspace,
+      cwd: START_FOLDER,
       env: externalAgentEnv("claude"),
       tools: [],
       allowedTools: [],

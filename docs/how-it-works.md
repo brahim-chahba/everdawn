@@ -38,7 +38,7 @@ While a run works with Claude, Everdawn continues one conversation and sends onl
 
 ## Issues and pull requests
 
-The text of an issue is untrusted and reaches the agents fenced as such. `--pr` needs the GitHub command line tool `gh`, logged in. A pull request is opened only for the exact version that passed its checks, never if it changes CI automation, and never merged by Everdawn. Its text shows the evidence from the event log. The test command is found for npm projects; name it with `--verify` for others.
+The text of an issue is untrusted and reaches the agents fenced as such. `--pr` needs the GitHub command line tool `gh`, logged in. A pull request is opened only for the exact version that passed its checks, never if it changes files that programs run or obey by themselves (CI workflows, `.claude/`, `.vscode/`, `AGENTS.md`…), and never merged by Everdawn. A branch is still made for such work, with a warning that names the files. Its text shows the evidence from the event log. The test command is found for npm projects; name it with `--verify` for others.
 
 ## Extensions
 

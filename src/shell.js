@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { runAgent } from "./agent.js";
-import { deliver } from "./deliver.js";
+import { deliver, selfStarting } from "./deliver.js";
 import { createProject, detectTests, issueTask, loadIssue, openProject } from "./issue.js";
 import { withLock } from "./lock.js";
 import { assertProvider, login, parseProvider } from "./providers.js";
@@ -97,10 +97,12 @@ export async function perform(run, task, options) {
 
 async function changedFiles(run) {
   await git(run.workspace, ["add", "--all", "--intent-to-add"]);
-  const text = await git(run.workspace, ["diff", "--numstat", "HEAD"]);
+  const text = await git(run.workspace, ["diff", "--numstat", "--no-renames", "-z", "HEAD"]);
   await git(run.workspace, ["reset", "--quiet", "--mixed", "HEAD"]);
-  return text.split("\n").filter(Boolean).map((line) => { const [added, removed, ...name] = line.split("\t"); return { added, removed, name: name.join("\t") }; });
+  return text.split("\0").filter(Boolean).map((line) => { const [added, removed, ...name] = line.split("\t"); return { added, removed, name: name.join("\t") }; });
 }
+
+const warnAutomation = (files) => { if (files.length) say(c.warn(`  Read first, because programs run or obey ${files.length > 1 ? "these files" : "this file"} by themselves: ${files.map(clean).join(", ")}`)); };
 
 export async function report(run, result) {
   const files = await changedFiles(run);
@@ -300,6 +302,7 @@ export async function startShell(directory) {
       if (!files.length) throw new Error("There is nothing to apply");
       const last = (await current.log.read()).findLast((event) => event.type === "run.completed");
       say(`  ${files.length} file${files.length > 1 ? "s" : ""} in ${current.source}: ${files.slice(0, 8).map(({ name }) => clean(name)).join(", ")}${files.length > 8 ? " …" : ""}${last?.data.verified ? "" : c.warn("  (not checked)")}`);
+      warnAutomation(selfStarting(files.map(({ name }) => name)));
       if (!/^y(es)?$/i.test(await ask("  Change these files in your project? [y/N] ") ?? "")) { say(c.dim("  Nothing changed.")); return; }
       await git(current.workspace, ["add", "--all", "--intent-to-add"]);
       try { await pipe(["git", "-C", current.workspace, "diff", "--binary", "HEAD"], ["git", "-C", current.source, "apply"]); } finally { await git(current.workspace, ["reset", "--quiet", "--mixed", "HEAD"]); }
@@ -352,6 +355,7 @@ export async function startShell(directory) {
   async function hand(current, options) {
     const result = await deliver(current, options);
     say(`  ${c.good("✔")} ${result.url ? `Pull request: ${c.sky(result.url)}` : `Branch ${c.white(result.branch)}, ${result.files.length} file${result.files.length > 1 ? "s" : ""}`}${result.verified ? "" : c.warn("  (not checked)")}`);
+    warnAutomation(result.automation ?? []);
     if (!result.url) say(c.dim(`    Look at it: git diff ${current.baseHead.slice(0, 8)} ${result.branch}`));
   }
 
