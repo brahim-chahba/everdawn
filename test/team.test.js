@@ -9,6 +9,8 @@ import { runAgent } from "../src/agent.js";
 import { evaluate } from "../src/eval.js";
 import { roleLogs } from "../src/roles.js";
 import { ToolRunner } from "../src/tools.js";
+import { withCritic } from "../src/verify.js";
+import { work } from "../src/shell.js";
 import { createRun, observableState } from "../src/workspace.js";
 import { CORPUS } from "../evals/corpus.js";
 
@@ -83,6 +85,27 @@ sandboxTest("plan, write, review and test in parallel, repair, accept", async ()
   assert.deepEqual(logs.map((log) => log.agent).sort(), ["planner", "reviewer", "reviewer", "tester", "tester"]);
   assert.ok(logs.every((log) => log.events.every((event) => event.agent === log.agent)));
   for (const log of logs) await assert.rejects(access(path.join(run.directory, "children", log.id, "workspace")));
+});
+
+sandboxTest("the owner's critic does the check on its own model, by running the work", async () => {
+  const { run } = await fixture();
+  const { seen, providers, providerCall } = scripted({
+    writer: [edit("e1", "hello", "wrong"), final(), edit("e2", "wrong", "right"), final("fixed")],
+    tester: [run1, reject("hello.txt is wrong"), run1, accept],
+  });
+  const result = await runAgent(run, new ToolRunner(run), "make it right", { providerCall, ...work("review", undefined, "claude:claude-sonnet-5-5") });
+  assert.deepEqual([result.verified, result.repairs, seen.reviewer.length], [true, 1, 0]);
+  assert.deepEqual(providers, { writer: "codex", tester: "claude:claude-sonnet-5-5" });
+});
+
+test("a critic joins every way of working except solo, and keeps the owner's tests", () => {
+  const command = ["npm", "test"];
+  const critic = { provider: "groq", testProvider: "groq", test: true };
+  assert.deepEqual(work("solo", command, "groq"), {});
+  assert.deepEqual(work("review", command, "groq"), { verify: { command, review: false, ...critic } });
+  assert.deepEqual(work("team", command, "groq"), { plan: {}, verify: { command, review: true, ...critic } });
+  assert.deepEqual(work("review", command), { verify: { command, review: true } });
+  assert.deepEqual(withCritic({}, "groq"), { verify: { review: false, ...critic } });
 });
 
 test("only the writer can change the run; helpers that try are refused", async () => {
@@ -176,6 +199,9 @@ test("the CLI refuses a team it cannot run", async () => {
   refuse(["--plan-provider", "claude"], /need --team/);
   refuse(["--team", "--no-review"], /always reviews/);
   refuse(["--team", "--test-provider"], /--test-provider needs a value/);
+  refuse(["--critic", "claude"], /create the run with --profile test/);
+  refuse(["--critic", "nobody"], /nobody/);
+  refuse(["--critic", "claude", "--team", "--test-provider", "codex"], /leave out --test-provider/);
   assert.equal((await events(run, "provider.call.started")).length, 0);
 });
 

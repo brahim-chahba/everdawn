@@ -10,6 +10,7 @@ import { assertProvider, login, parseProvider } from "./providers.js";
 import { roleLogs } from "./roles.js";
 import { c, clean, sunrise, wrap } from "./screen.js";
 import { ToolRunner } from "./tools.js";
+import { withCritic } from "./verify.js";
 import { listRuns, missionState, reason, sentence, serveWatch } from "./watch.js";
 import { createRun, currentProvider, git, homeDirectory, loadRun, rollback, switchProvider } from "./workspace.js";
 
@@ -111,7 +112,7 @@ export async function report(run, result) {
   if (result.verified) {
     const last = state.checks.at(-1);
     say(`  ${c.good("✔ Checked and accepted")} ${c.dim([last.tests && `your tests pass (${last.tests.command})`, last.by !== "tests" && `accepted by ${last.by}`, state.repairs && `after ${state.repairs} repair${state.repairs > 1 ? "s" : ""}`].filter(Boolean).join(", "))}`);
-  } else if (result.stopped) say(`  ${result.stopped === "stopped-by-owner" ? c.warn("■ Stopped") : c.bad("✖ Not accepted")} ${c.dim(clean(reason(result.stopped)))}${(result.defects ?? []).slice(0, 5).map((defect) => `\n${wrap(clip(clean(defect).split("\n")[0], 300), "    ")}`).join("")}`);
+  } else if (result.stopped) say(`  ${result.stopped === "stopped-by-owner" ? c.warn("■ Stopped") : c.bad("✖ Not accepted")} ${c.dim(clean(reason(result.stopped)))}${(result.defects ?? (result.error ? [result.error] : [])).slice(0, 5).map((defect) => `\n${wrap(clip(clean(defect).split("\n")[0], 300), "    ")}`).join("")}`);
   else say(`  ${c.light("● Finished")} ${c.dim("not checked")}`);
   if (result.summary) say(`\n${wrap(result.summary)}\n`);
   for (const { added, removed, name } of files.slice(0, 25)) say(`    ${c.good(`+${added}`.padStart(5))} ${c.bad(`-${removed}`.padStart(5))}  ${clean(name)}`);
@@ -128,6 +129,7 @@ const COMMANDS = {
   ask: ["<question>", "ask about the project; nothing is changed"],
   mode: ["[solo|review|team|parallel]", "how many agents work, and who checks"],
   model: ["[provider:model]", "which AI does the work"],
+  critic: ["[provider:model|off]", "which AI checks the finished work, by running it"],
   login: ["[claude|codex]", "sign in to that AI"],
   tests: ["[command]", "the command that must pass, for example npm test"],
   issue: ["<address, number or file>", "solve an issue and prepare a branch"],
@@ -152,11 +154,16 @@ const DEMOS = {
   issue: { args: ["issue"], text: "from a complaint to a finished branch; 3 minutes, about 200,000 tokens" },
   mission: { args: ["mission"], text: "roles, dashboard, 4 bugs, 6 security holes; 16 minutes, about 2 million tokens" },
 };
+const PROVIDERS = [["claude:claude-haiku-5-5", "small and fast, the default"], ["claude:claude-sonnet-5-5", "stronger, uses more of your plan"], ["codex", "OpenAI Codex"], ["cloud", "an OpenAI-compatible service"], ["groq", "Groq"], ["local", "a model on your own computer"]];
 const VALUES = {
   demo: Object.entries(DEMOS).map(([name, { text }]) => [name, text]),
   mode: Object.entries(MODES).map(([name, { text }]) => [name, text]),
-  model: [["claude:claude-haiku-5-5", "small and fast, the default"], ["claude:claude-sonnet-5-5", "stronger, uses more of your plan"], ["codex", "OpenAI Codex"], ["cloud", "an OpenAI-compatible service"], ["groq", "Groq"], ["local", "a model on your own computer"]],
+  model: PROVIDERS,
+  critic: [["off", "the mode decides who checks"], ...PROVIDERS],
 };
+
+// `solo` means no check, so the critic waits until another mode is chosen.
+export const work = (mode, command, critic) => { const options = MODES[mode].options(command); return options.verify ? withCritic(options, critic) : options; };
 
 // What can follow the text typed so far; Tab takes the first one.
 export function suggest(line) {
@@ -212,7 +219,7 @@ export async function startShell(directory) {
   let command;
   let mission;
   if (!stored) await remember();
-  const shown = () => `${c.dim("  project")} ${path.basename(project)}   ${c.dim("model")} ${settings.provider}   ${c.dim("mode")} ${settings.mode}   ${c.dim("tests")} ${command ? command.join(" ") : "none"}`;
+  const shown = () => `${c.dim("  project")} ${path.basename(project)}   ${c.dim("model")} ${settings.provider}   ${c.dim("mode")} ${settings.mode}   ${settings.critic ? `${c.dim("critic")} ${settings.critic}   ` : ""}${c.dim("tests")} ${command ? command.join(" ") : "none"}`;
   const use = async (next, stale) => {
     if (run) say(c.dim(`  The earlier session is kept: ${run.id}`));
     run = undefined;
@@ -279,6 +286,12 @@ export async function startShell(directory) {
     async model(text) {
       if (text) { assertProvider(text); settings.provider = text; await remember(); }
       say(`  ${settings.provider}${text ? "" : c.dim("   change it with /model claude:claude-sonnet-5-5, /model codex, /model groq …")}`);
+    },
+    async critic(text) {
+      if (text === "off") delete settings.critic;
+      else if (text) { assertProvider(text); settings.critic = text; }
+      if (text) await remember();
+      say(`  ${settings.critic ?? "off"}${settings.critic ? c.dim(settings.mode === "solo" ? "   waits: the mode solo has no check, change it with /mode review" : "   gets the task and the changed project, and its use counts on that account; /critic off removes it") : c.dim("   choose one with /critic codex, /critic claude:claude-sonnet-5-5 …")}`);
     },
     tests(text) {
       if (text) command = text === "none" ? undefined : text.startsWith("[") ? JSON.parse(text) : text.split(/\s+/);
@@ -362,7 +375,7 @@ export async function startShell(directory) {
   async function solveIssue(next, issue, { command: check, mode }) {
     run = Object.assign(next, { issue });
     say(`\n  ${c.white(`Issue${issue.number ? ` #${issue.number}` : ""}: ${clean(issue.title)}`)}\n`);
-    const result = await perform(run, issueTask(issue), { title: issue.title, ...MODES[mode].options(check) });
+    const result = await perform(run, issueTask(issue), { title: issue.title, ...work(mode, check, settings.critic) });
     await report(run, result);
     if (result.verified) { say(); await hand(run, { issue }); say(c.dim("    /pr opens a pull request")); }
   }
@@ -390,7 +403,7 @@ export async function startShell(directory) {
         } else {
           const current = await session();
           say();
-          const result = await perform(current, line, MODES[settings.mode].options(command));
+          const result = await perform(current, line, work(settings.mode, command, settings.critic));
           const files = await report(current, result);
           if (files.length) say(c.dim("  /diff shows it, /apply puts it into your project, /branch makes a branch, or just say what to change"));
         }

@@ -13,6 +13,7 @@ Run `everdawn` in a git project, then type a request or a command. Tab completes
 | `/ask <question>` | Ask about the project; nothing is changed |
 | `/mode [solo\|review\|team\|parallel]` | How many agents work, and who checks |
 | `/model [provider:model]` | Which AI does the work |
+| `/critic [provider:model\|off]` | Which AI checks the finished work, by running it |
 | `/login [claude\|codex]` | Sign in to that AI |
 | `/tests [command]` | The command that must pass, for example `npm test` |
 | `/issue <address, number or file>` | Solve an issue and prepare a branch |
@@ -35,6 +36,7 @@ Ctrl+C stops the agents; twice leaves.
 | `create <repo> [--profile …] [--provider …]` | New run on a private clone |
 | `run <id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]` | Autonomous agent loop, stopped at its limits. In `--max-tokens`, a token read from the provider's cache counts as a tenth |
 | `run … --verify '["npm","test"]' [--verify-provider …] [--no-review]` | Same, but finished work must pass your tests and an independent review |
+| `run … --critic provider[:model]`, `issue … --critic …` | The model you name does the checking and runs the work; add `--verify` for your own tests (needs `--profile test`) |
 | `run … --team [--plan-provider …] [--verify-provider …] [--test-provider …]` | A planner, one writer, and a reviewer and a tester in parallel (needs `--profile test`) |
 | `run … --parallel 2-4` | Several writers at the same time, on top of `--team` or `--verify` |
 | `issue <address, number or file.md> [--repo path] [--parallel N] [--pr]` | The whole team solves an issue and puts the result on a branch |

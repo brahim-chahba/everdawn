@@ -83,6 +83,7 @@ Agents work on a private copy. Your project changes only when you say `/apply`, 
 | Start a new project | `/create my-app` |
 | Solve an issue | `/issue 12`, then `/branch` or `/pr` |
 | Use another AI | `/model codex`, and `/login` if needed |
+| Let a second AI check the work | `/critic codex` |
 | Watch the agents in the browser | `/watch` |
 | Throw everything away | `/undo` |
 
@@ -96,6 +97,8 @@ Type `/` to see all commands. From a script, use one line: `everdawn issue 12 --
 | `review` (default) | one agent, then your tests and a fresh reviewer | daily work |
 | `team` | planner, writer, then reviewer and tester | issues and risky changes |
 | `parallel` | up to 3 writers at once, then merged and checked | large tasks; uses the most tokens |
+
+**Let another AI check the work** with `/critic codex` (or `--critic codex` in a script). It gets the task and the changed project, runs the code and sends mistakes back; `/critic off` ends it.
 
 ### Mission Control
 

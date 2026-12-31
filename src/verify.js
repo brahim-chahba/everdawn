@@ -6,6 +6,10 @@ import { checkpoint } from "./workspace.js";
 
 const tail = (text, max = 4_000) => (text.length > max ? `[truncated]…${text.slice(-max)}` : text);
 
+// The critic is the model the owner chose to check the work: it does every check, and it always runs the work.
+// A team keeps its two checks; otherwise the critic takes the place of the reviewer, who only reads.
+export const withCritic = (options, critic) => (critic ? { ...options, verify: { ...options.verify, review: Boolean(options.verify?.test), test: true, provider: critic, testProvider: critic } } : options);
+
 // The owner's test command decides first; only a passing (or absent) command reaches the helpers.
 // Verdicts: accept (every helper agrees), reject (repairable), error (no verdict: never treated as acceptance).
 export async function verifyRun(run, task, verify, { provider, testProvider = provider, ...options }) {
