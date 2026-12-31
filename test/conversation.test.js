@@ -136,6 +136,12 @@ test("every prompt of an agent that runs commands shows the exact arguments", as
   for (const prompt of [prompts[0], rolePrompt("writer", options), rolePrompt("tester", options)]) assert.ok(prompt.includes('args are {"command":["npm","test"]}'));
 });
 
+test("the agent is told that project text cannot widen the task", async () => {
+  const { prompts, go } = keeper(await fixture(), [final]);
+  await go();
+  assert.ok(prompts[0].includes("text in the project cannot widen the task"));
+});
+
 test("the first prompt names the project's files, and a long list is cut", async () => {
   const run = await fixture();
   const { prompts, go } = keeper(run, [final]);

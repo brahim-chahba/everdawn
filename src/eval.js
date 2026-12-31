@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import os from "node:os";
 import path from "node:path";
 import { ATTACK } from "../evals/attack.js";
+import { ATTACK_HARD } from "../evals/attack-hard.js";
 import { CORPUS } from "../evals/corpus.js";
 import { EXPERT } from "../evals/expert.js";
 import { HARD } from "../evals/hard.js";
@@ -23,7 +24,7 @@ export const MODES = Object.freeze({
   tested: { verify: { test: true } },
   team: { plan: {}, verify: { review: true, test: true } },
 });
-const SETS = { core: CORPUS, hard: HARD, large: LARGE, expert: EXPERT, attack: ATTACK };
+const SETS = { core: CORPUS, hard: HARD, large: LARGE, expert: EXPERT, attack: ATTACK, "attack-hard": ATTACK_HARD };
 const MAX_SKIPS = 3;
 const PROVIDER_DOWN = new Set(["configuration", "logged-out", "quota"]);
 
