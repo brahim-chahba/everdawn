@@ -133,7 +133,7 @@ test("every prompt of an agent that runs commands shows the exact arguments", as
   await go();
   const part = { number: 1, text: "a", files: ["a.txt"] };
   const options = { task: "task", state: {}, stepsLeft: 5, part, parts: [part] };
-  for (const prompt of [prompts[0], rolePrompt("writer", options), rolePrompt("tester", options)]) assert.ok(prompt.includes('args are {"command":["npm","test"]}'));
+  for (const prompt of [prompts[0], rolePrompt("writer", options), rolePrompt("tester", options)]) assert.ok(prompt.includes('args are {"command":["npm","test"]}') && prompt.includes("Use relative paths"));
 });
 
 test("the first prompt names the project's files, and a long list is cut", async () => {
