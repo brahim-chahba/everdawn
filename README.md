@@ -35,11 +35,11 @@ Everdawn stands between the AI and your computer. The AI *proposes* each action;
 You need Linux or WSL2, [Node.js 22+](https://nodejs.org), git 2.38+, rsync and util-linux.
 
 ```bash
-git clone https://github.com/brahim-chahba/everdawn && cd everdawn
-npm ci
-npm run doctor     # checks your computer and starts the sandbox once
-npm link           # makes the command `everdawn` available
+npm install -g github:brahim-chahba/everdawn
+everdawn doctor    # checks your computer and starts the sandbox once
 ```
+
+Run the same install command again to update. Your logins, settings and runs stay in `~/.everdawn`. To work on Everdawn itself, see [Contributing](CONTRIBUTING.md).
 
 ### 2. Log in to an AI
 
@@ -198,7 +198,7 @@ Everdawn is free. You pay your AI provider, or use your subscription. `everdawn 
 
 ## Roadmap
 
-- [ ] **Easy to install:** `npm install -g everdawn` without cloning
+- [ ] **On npm:** `npm install -g everdawn`, without the GitHub address
 - [ ] **Proven pull requests:** repeated runs on real GitHub repositories
 - [ ] **Fair comparison:** the same tasks for Everdawn, Claude Code and Codex, many runs each
 - [ ] **Stronger sandbox:** filter system calls, test gVisor, invite outside attackers

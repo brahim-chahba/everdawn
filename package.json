@@ -1,8 +1,21 @@
 {
-  "name": "everdawn-harness",
+  "name": "everdawn",
   "version": "0.1.0",
   "description": "Local, policy-gated, provider-portable AI development harness",
   "type": "module",
+  "os": [
+    "linux"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/brahim-chahba/everdawn.git"
+  },
+  "files": [
+    "src",
+    "evals",
+    "demo",
+    "scripts"
+  ],
   "bin": {
     "everdawn": "src/cli.js"
   },
