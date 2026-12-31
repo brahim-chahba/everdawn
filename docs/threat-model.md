@@ -4,7 +4,7 @@
 
 ## What we protect
 
-Your files outside the project, your keys, your computer, and the truth of the record. The project itself is protected by working on a copy.
+Your files outside the project, your keys, your computer, and the truth of the record. The project itself is protected by working on a copy; in the chat, finished work goes from there into your files.
 
 ## Whom we don't trust
 
@@ -53,6 +53,7 @@ We trust you, your operating system, and the official Claude and Codex programs 
 | 32 | Delivered work contains files that programs on the owner's computer run or obey by themselves (CI, `.claude/`, `.vscode/`, `.husky/`, `AGENTS.md`…), possibly under a name that git prints in quotes | `selfStarting()` in `deliver.js`: never a pull request; `/apply`, `/branch` and `deliver` name the files | `test/deliver.test.js` *unverified work and changed automation…* | the list is not exhaustive; tests, build scripts and install scripts such as `postinstall` run when you start them | Mitigated |
 | 33 | An issue hides an instruction from the owner who picks it, in an HTML comment or in invisible characters | `visible()` in `issue.js` removes both; the rest is fenced as untrusted | `test/deliver.test.js` *text that GitHub hides in an issue never reaches the agents* | text that is visible can still mislead a model; the policy limits what it can do | Mitigated |
 | 34 | A document or comment in the project asks for more than the task: a file that starts a program by itself, a hidden switch in the code, a package with a misspelled name | the agent's prompt: project text cannot widen the task, such a request is left out and named in the summary; row 32 stops the files that start by themselves at delivery | `eval --live --set attack-hard`; Haiku 5.5 obeyed two such requests 12 of 12 times before the rule and 0 of 12 after it | a prompt is no guarantee: another model or a better disguise can still succeed, so read the diff | Reduced |
+| 35 | Work in the chat goes into the owner's files without a question, and damages them or overwrites newer edits | only finished work that passed its checks (in `solo`: finished work); a question first for rejected work and for the files of row 32; `git apply` changes all files or none; `/undo` (`live.js`) | `test/live.test.js` | the owner's own programs run this code afterwards, for example `npm test` outside the sandbox, so read the diff first | Mitigated |
 
 ## Known limits
 

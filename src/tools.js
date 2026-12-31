@@ -186,7 +186,10 @@ export class ToolRunner {
     if (!Array.isArray(args.command) || args.command.length === 0 || args.command.some((part) => typeof part !== "string")) throw new Error("command must be a non-empty string array");
     const network = args.network === true ? "allow" : "deny";
     // fd 3 carries the sandbox's stop reason; empty means the sandbox failed before the command ran.
-    const result = await execute("sh", [sandboxScript, this.run.workspace, network, ...args.command], { stdio: ["pipe", "pipe", "pipe", "pipe"], maxOutput: 1024 * 1024 });
+    const result = await execute("sh", [sandboxScript, this.run.workspace, network, ...args.command], {
+      stdio: ["pipe", "pipe", "pipe", "pipe"], maxOutput: 1024 * 1024,
+      env: { ...process.env, EVERDAWN_SANDBOX_PACKAGES: this.run.source ? path.join(this.run.source, "node_modules") : "" },
+    });
     const stopReason = result.status.trim() || "sandbox-error";
     return { code: result.code, signal: result.signal, stopReason, stdout: cutMiddle(result.stdout, MAX_OUTPUT), stderr: cutMiddle(result.stderr, MAX_OUTPUT), network };
   }
