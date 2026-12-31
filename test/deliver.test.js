@@ -152,12 +152,22 @@ test("a terminal command typed at the prompt is explained, not given to the agen
   assert.doesNotMatch(stdout, /This session is kept/); // no run was started
 });
 
+test("the critic is chosen, kept for the next session and removed at the prompt", async () => {
+  const { source, home } = await fixture();
+  const shell = `import(${JSON.stringify(new URL("../src/shell.js", import.meta.url).href)}).then(({ startShell }) => startShell(${JSON.stringify(source)}))`;
+  const type = (...lines) => spawnSync(process.execPath, ["-e", shell], { encoding: "utf8", input: `${lines.join("\n")}\n/exit\n`, env: { ...process.env, EVERDAWN_HOME: home }, timeout: 20_000 }).stdout;
+  assert.match(type("/critic nobody", "/critic codex"), /nobody[^]*codex/);
+  assert.match(type("/critic off"), /critic\S* codex[^]*off/);
+  assert.doesNotMatch(type("/model"), /codex  /);
+});
+
 test("the prompt suggests commands and their values", () => {
   const lines = (typed) => suggest(typed).map(({ line }) => line);
   assert.ok(lines("/").includes("/help"));
   assert.deepEqual(lines("/mo"), ["/mode ", "/model "]);
   assert.deepEqual(lines("/mode p"), ["/mode parallel"]);
   assert.deepEqual(lines("/demo e"), ["/demo escape"]);
+  assert.deepEqual(lines("/critic co"), ["/critic codex"]);
   assert.equal(suggest("/issue ")[0].label, "/issue <address, number or file>");
   for (const none of ["", "fix /mode", "/nothing", "/issue 12", "/constructor "]) assert.deepEqual(lines(none), []);
 });
