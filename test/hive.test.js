@@ -258,6 +258,7 @@ test("in the chat: create, plan, join, work on a task, and the AI knows what the
       await new Promise((resolve) => setTimeout(resolve, 150));
     } };
     chats.push(chat);
+    if (process.env.EVERDAWN_SKIP_SANDBOX) await chat.type("/tests none", /none/); // the combined tests need the sandbox
     return chat;
   };
   try {
