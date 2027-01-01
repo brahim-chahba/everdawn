@@ -22,11 +22,11 @@ export async function verifyRun(run, task, verify, { provider, testProvider = pr
     const copy = await snapshot(run, commit, "tests");
     try {
       // Typed by the owner on the command line, so it runs whatever the profile, but always sandboxed and offline.
-      const result = await new ToolRunner({ ...run, workspace: copy.workspace }).exec({ command: verify.command });
+      const result = await new ToolRunner({ ...run, workspace: copy.workspace }).exec({ command: verify.command }, { seconds: 300 });
       if (result.stopReason === "sandbox-error") throw new Error(`Verification sandbox failed: ${tail(result.stderr, 500)}`);
       tests = { command: verify.command, code: result.code, stopReason: result.stopReason };
       if (result.code !== 0) {
-        return { commit, tests, verdict: "reject", source: "tests", defects: [`Verification command failed (code ${result.code}, ${result.stopReason}):\n${tail(withoutPassedTests(result.stdout), 3_000)}\n${tail(result.stderr, 1_000)}`] };
+        return { commit, tests, verdict: "reject", source: "tests", defects: [`Verification command failed (code ${result.code}, ${result.stopReason}):\n${tail(withoutPassedTests(result.stdout), 3_000)}\n${tail(result.stderr, 1_000)}${result.hint ? `\n${result.hint}` : ""}`] };
       }
     } finally {
       await rm(copy.directory, { recursive: true, force: true });
