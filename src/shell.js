@@ -1,18 +1,19 @@
 import { spawn } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { runAgent } from "./agent.js";
 import { deliver, selfStarting } from "./deliver.js";
+import { HIVE_VALUES, hiveChat } from "./hive-chat.js";
 import { createProject, detectTests, issueTask, loadIssue, openProject } from "./issue.js";
 import { withLock } from "./lock.js";
 import { assertProvider, login, parseProvider } from "./providers.js";
-import { roleLogs } from "./roles.js";
+import { openRole, roleLogs } from "./roles.js";
 import { c, clean, sunrise, wrap } from "./screen.js";
 import { ToolRunner } from "./tools.js";
 import { withCritic } from "./verify.js";
 import { listRuns, missionState, reason, sentence, serveWatch } from "./watch.js";
-import { createRun, currentProvider, git, homeDirectory, loadRun, rollback, switchProvider } from "./workspace.js";
+import { checkpoint, createRun, currentProvider, git, homeDirectory, loadRun, rollback, switchProvider } from "./workspace.js";
 
 // The ways of working, from the cheapest to the most thorough.
 export const MODES = {
@@ -41,7 +42,7 @@ export async function follow(run, work) {
   const update = async () => {
     const [events, helpers] = [await run.log.read(), await roleLogs(run)];
     const lines = [];
-    for (const { id, agent, events: list } of [{ id: run.id, agent: "writer", events }, ...helpers]) {
+    for (const { id, agent, events: list } of [{ id: run.id, agent: run.role ?? "writer", events }, ...helpers]) {
       for (const event of list.slice(seen.get(id) ?? 0)) {
         const line = sentence(event);
         const own = id === run.id && /^(run\.(started|stopped|delivered)|verification|planning|part|provider\.switch)/.test(event.type);
@@ -96,9 +97,9 @@ export async function perform(run, task, options) {
   }
 }
 
-async function changedFiles(run) {
+async function changedFiles(run, since = "HEAD") {
   await git(run.workspace, ["add", "--all", "--intent-to-add"]);
-  const text = await git(run.workspace, ["diff", "--numstat", "--no-renames", "-z", "HEAD"]);
+  const text = await git(run.workspace, ["diff", "--numstat", "--no-renames", "-z", since]);
   await git(run.workspace, ["reset", "--quiet", "--mixed", "HEAD"]);
   return text.split("\0").filter(Boolean).map((line) => { const [added, removed, ...name] = line.split("\t"); return { added, removed, name: name.join("\t") }; });
 }
@@ -129,6 +130,7 @@ const COMMANDS = {
   ask: ["<question>", "ask about the project; nothing is changed"],
   mode: ["[solo|review|team|parallel]", "how many agents work, and who checks"],
   model: ["[provider:model]", "which AI does the work"],
+  hive: ["[command]", "work on this project with other people"],
   critic: ["[provider:model|off]", "which AI checks the finished work, by running it"],
   login: ["[claude|codex]", "sign in to that AI"],
   tests: ["[command]", "the command that must pass, for example npm test"],
@@ -160,6 +162,7 @@ const VALUES = {
   mode: Object.entries(MODES).map(([name, { text }]) => [name, text]),
   model: PROVIDERS,
   critic: [["off", "the mode decides who checks"], ...PROVIDERS],
+  hive: HIVE_VALUES,
 };
 
 // `solo` means no check, so the critic waits until another mode is chosen.
@@ -170,7 +173,7 @@ export function suggest(line) {
   const [, name, space, rest] = /^\/(\S*)(\s*)([^]*)$/.exec(line) ?? [];
   if (name === undefined) return [];
   if (!space) return Object.entries(COMMANDS).filter(([command]) => command.startsWith(name)).map(([command, [args, text]]) => ({ line: `/${command}${args ? " " : ""}`, label: `/${command} ${args}`.trim(), text }));
-  if (Object.hasOwn(VALUES, name)) return VALUES[name].filter(([value]) => value.startsWith(rest)).map(([value, text]) => ({ line: `/${name} ${value}`, label: value, text }));
+  if (Object.hasOwn(VALUES, name)) return VALUES[name].filter(([value]) => value.startsWith(rest)).map(([value, text, label = value]) => ({ line: `/${name} ${value}`, label, text }));
   const [args, text] = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : [];
   return args && !rest ? [{ line, label: `/${name} ${args}`, text }] : [];
 }
@@ -202,7 +205,7 @@ function showSuggestions(readline) {
   readline.once("close", () => stop("\n\r\x1b[J\x1b[1A"));
 }
 
-export async function startShell(directory) {
+export async function startShell(directory, firstCommand) {
   const home = homeDirectory();
   await mkdir(home, { recursive: true });
   const settingsFile = path.join(home, "shell.json");
@@ -218,11 +221,13 @@ export async function startShell(directory) {
   let run;
   let command;
   let mission;
+  let hive;
   if (!stored) await remember();
   const shown = () => `${c.dim("  project")} ${path.basename(project)}   ${c.dim("model")} ${settings.provider}   ${c.dim("mode")} ${settings.mode}   ${settings.critic ? `${c.dim("critic")} ${settings.critic}   ` : ""}${c.dim("tests")} ${command ? command.join(" ") : "none"}`;
   const use = async (next, stale) => {
     if (run) say(c.dim(`  The earlier session is kept: ${run.id}`));
     run = undefined;
+    hive = undefined;
     project = next;
     command = await detectTests(project);
     say(shown());
@@ -260,7 +265,34 @@ export async function startShell(directory) {
     try { return await Promise.race([readline.question(question).catch(() => null), closed]); } finally { readline.close(); }
   };
 
+  const team = async () => (hive ??= await hiveChat(needProject(), home, { say, ask, request, plan: split, command: () => command, current: () => run, renew: () => { run = undefined; } }));
+
+  // One request to the AI: it learns what the team does, works, and the result is compared with the team's work.
+  async function request(text, focus) {
+    const current = await session();
+    // A hive that cannot be read must not stop the owner's own work.
+    const others = await team().catch(() => null);
+    current.team = await others?.before(focus).catch((error) => say(c.warn(`  Working without the hive: ${clean(error.message)}`)));
+    say();
+    const result = await perform(current, text, work(settings.mode, command, settings.critic));
+    const files = await report(current, result);
+    if (files.length) say(c.dim("  /diff shows it, /apply puts it into your project, /branch makes a branch, or just say what to change"));
+    if (current.team) await others.after(result.summary).catch((error) => say(c.warn(`  The hive could not be checked: ${clean(error.message)}`)));
+  }
+
+  // The planner splits a goal into tasks for people; nothing is written.
+  async function split(goal, view) {
+    const current = await session();
+    const planner = await openRole({ ...current, team: view }, await checkpoint(current, "hive plan"), "planner", settings.provider);
+    try {
+      const result = await perform(planner, goal, { role: "planner", split: true, maxSteps: 12, title: goal });
+      if (!result.plan) say(c.warn(`  No plan: ${clean(reason(result.stopped))}`));
+      return result.plan;
+    } finally { await rm(planner.workspace, { recursive: true, force: true }); }
+  }
+
   const actions = {
+    async hive(text) { await (await team()).run(text); },
     help: () => { for (const [name, [args, text]] of Object.entries(COMMANDS)) say(`  ${c.sky(`/${name}`.padEnd(8))} ${c.light(args.padEnd(30))} ${c.dim(text)}`); },
     async open(text) {
       if (!text) throw new Error("Name a project: /open owner/name, /open https://github.com/owner/name or /open <folder>");
@@ -311,14 +343,17 @@ export async function startShell(directory) {
     },
     async apply() {
       const current = needRun();
-      const files = await changedFiles(current);
+      // What an earlier /apply of this session put there is in the project already.
+      const since = current.applied ?? "HEAD";
+      const files = await changedFiles(current, since);
       if (!files.length) throw new Error("There is nothing to apply");
       const last = (await current.log.read()).findLast((event) => event.type === "run.completed");
       say(`  ${files.length} file${files.length > 1 ? "s" : ""} in ${current.source}: ${files.slice(0, 8).map(({ name }) => clean(name)).join(", ")}${files.length > 8 ? " …" : ""}${last?.data.verified ? "" : c.warn("  (not checked)")}`);
       warnAutomation(selfStarting(files.map(({ name }) => name)));
       if (!/^y(es)?$/i.test(await ask("  Change these files in your project? [y/N] ") ?? "")) { say(c.dim("  Nothing changed.")); return; }
       await git(current.workspace, ["add", "--all", "--intent-to-add"]);
-      try { await pipe(["git", "-C", current.workspace, "diff", "--binary", "HEAD"], ["git", "-C", current.source, "apply"]); } finally { await git(current.workspace, ["reset", "--quiet", "--mixed", "HEAD"]); }
+      try { await pipe(["git", "-C", current.workspace, "diff", "--binary", since], ["git", "-C", current.source, "apply"]); } finally { await git(current.workspace, ["reset", "--quiet", "--mixed", "HEAD"]); }
+      current.applied = await checkpoint(current, "applied");
       say(c.good("  Done. Look at it with git diff; nothing is committed."));
     },
     async branch(text) { await hand(needRun(), { branch: text || undefined }); },
@@ -327,7 +362,7 @@ export async function startShell(directory) {
       if (!/^y(es)?$/i.test(await ask("  Push a branch and open a pull request on GitHub? [y/N] ") ?? "")) { say(c.dim("  Nothing was sent.")); return; }
       await hand(current, { pr: true, issue: current.issue });
     },
-    async undo() { await rollback(needRun()); say("  All changes of this session are gone. Your project was never touched."); },
+    async undo() { await rollback(needRun()); delete run.applied; say("  All changes of this session are gone. Your project was never touched."); },
     async demo(text) {
       if (!Object.hasOwn(DEMOS, text)) {
         for (const [name, { text: about }] of Object.entries(DEMOS)) say(`  ${c.sky(name.padEnd(15))} ${c.dim(about)}`);
@@ -382,7 +417,8 @@ export async function startShell(directory) {
 
   try {
     for (;;) {
-      let line = await ask(PROMPT);
+      let line = firstCommand ?? await ask(PROMPT);
+      firstCommand = undefined;
       while (line?.endsWith("\\")) line = `${line.slice(0, -1)}\n${await ask(c.dim("  ")) ?? ""}`;
       if (line === null) break;
       line = line.trim();
@@ -401,11 +437,7 @@ export async function startShell(directory) {
           }
           await actions[name](rest.trim());
         } else {
-          const current = await session();
-          say();
-          const result = await perform(current, line, work(settings.mode, command, settings.critic));
-          const files = await report(current, result);
-          if (files.length) say(c.dim("  /diff shows it, /apply puts it into your project, /branch makes a branch, or just say what to change"));
+          await request(line);
         }
       } catch (error) { say(`  ${c.bad("✖")} ${clean(error.message)}`); }
       say();

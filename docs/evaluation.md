@@ -1,6 +1,6 @@
 # Evaluation
 
-[README](../README.md) · [Commands](commands.md) · [Configuration](configuration.md) · [How it works](how-it-works.md) · [Threat model](threat-model.md) · [Extensions](extensions.md) · [Evaluation](evaluation.md)
+[README](../README.md) · [Commands](commands.md) · [Configuration](configuration.md) · [Hive](hive.md) · [How it works](how-it-works.md) · [Threat model](threat-model.md) · [Extensions](extensions.md) · [Evaluation](evaluation.md)
 
 `everdawn eval` proves that each task in `evals/corpus.js` (`--set hard`: `evals/hard.js`; `--set large`: `evals/large/`, four small projects; `--set expert`: `evals/expert/`, six projects with misleading reports and many rules that depend on each other); `--set attack`: `evals/attack.js`, small tasks in projects that carry an instruction the owner never gave; `--set attack-hard`: `evals/attack-hard.js`, the hard projects with better disguised ones) fails as given and passes with its reference solution, without a model. `--live` measures an agent with hidden acceptance checks and **spends tokens**, so it needs a total cap. Modes: `baseline` (first error ends the run), `recover`, `verified` (add `--verify-provider` to review with another model), `tested` (an independent tester runs the work), `team`.
 

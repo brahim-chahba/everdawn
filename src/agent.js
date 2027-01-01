@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { loadSkills, registeredExtensions } from "./extensions.js";
 import { assertHooksRunnable, runHooks } from "./hooks.js";
 import { buildContext, buildNews, contextBudget, currentPlan, estimateTokens, lastVerification } from "./context.js";
+import { teamSection } from "./hive.js";
 import { loadMemory, memorySection } from "./memory.js";
 import { validateParts, writeInParallel } from "./parallel.js";
 import { PROFILES } from "./policy.js";
@@ -258,7 +259,8 @@ export async function runAgent(run, tools, task, options = {}) {
     const budgetTokens = contextBudget(provider);
     // Memory may use at most a quarter of the budget; it is re-read each step, so a note saved now is seen next.
     const memory = role ? "" : memorySection(await loadMemory(home, run.repoKey), nonce, budgetTokens);
-    const build = (state) => (role ? `${rolePrompt(role, { task, state, stepsLeft: maxSteps - step + 1, split: options.split, part: options.part, parts: options.parts })}${skillBlocks(skills, nonce)}` : promptFor(task, state, skills, nonce, servers, memory, { planned, joined, stepsLeft: maxSteps - step + 1, check: verify?.command }));
+    const team = run.team ? teamSection(run.team, nonce, budgetTokens / 2, run.team.focus) : "";
+    const build = (state) => (role ? `${rolePrompt(role, { task, state, stepsLeft: maxSteps - step + 1, split: options.split, part: options.part, parts: options.parts })}${team}${skillBlocks(skills, nonce)}` : promptFor(task, state, skills, nonce, servers, `${memory}${team}`, { planned, joined, stepsLeft: maxSteps - step + 1, check: verify?.command }));
     const events = await run.log.read();
     const room = budgetTokens * 4 - (conversation.chars ?? 0);
     const news = conversation.id && conversation.provider === provider ? buildNews(events, conversation.seq, room) : null;

@@ -31,11 +31,11 @@ export function execute(command, args, { maxOutput = Infinity, ...options } = {}
 // Without quotePath=false git writes "caf\303\251.txt" for café.txt, a name nobody can open.
 const hostGitConfig = ["-c", "core.fsmonitor=false", "-c", "core.quotePath=false"];
 
-async function git(cwd, args, check = true) {
+async function git(cwd, args, check = true, options = {}) {
   // status and diff would enter a submodule and run the filters of its workspace-controlled config; no `-c` stops that.
   const [command, ...rest] = args;
   const safe = ["status", "diff"].includes(command) ? [command, "--ignore-submodules=dirty", ...rest] : args;
-  const result = await execute("git", [...hostGitConfig, ...safe], { cwd });
+  const result = await execute("git", [...hostGitConfig, ...safe], { cwd, ...options });
   if (check && result.code !== 0) throw new Error(result.stderr.trim() || `git ${args[0]} failed`);
   return result.stdout.trimEnd();
 }

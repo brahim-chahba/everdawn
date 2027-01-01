@@ -1,6 +1,6 @@
 # Threat model
 
-[README](../README.md) · [Commands](commands.md) · [Configuration](configuration.md) · [How it works](how-it-works.md) · [Threat model](threat-model.md) · [Extensions](extensions.md) · [Evaluation](evaluation.md)
+[README](../README.md) · [Commands](commands.md) · [Configuration](configuration.md) · [Hive](hive.md) · [How it works](how-it-works.md) · [Threat model](threat-model.md) · [Extensions](extensions.md) · [Evaluation](evaluation.md)
 
 ## What we protect
 
@@ -10,6 +10,7 @@ Your files outside the project, your keys, your computer, and the truth of the r
 
 - **The AI model.** It may be wrong, or follow an instruction hidden in a file.
 - **The project's text and code,** issues, extensions and MCP servers.
+- **Teammates in a hive:** what they write informs your AI, but never commands it.
 
 We trust you, your operating system, and the official Claude and Codex programs with their own tools switched off, including the connectors of your claude.ai account, such as Gmail. They run on your computer, outside the sandbox.
 
@@ -53,6 +54,10 @@ We trust you, your operating system, and the official Claude and Codex programs 
 | 32 | Delivered work contains files that programs on the owner's computer run or obey by themselves (CI, `.claude/`, `.vscode/`, `.husky/`, `AGENTS.md`…), possibly under a name that git prints in quotes | `selfStarting()` in `deliver.js`: never a pull request; `/apply`, `/branch` and `deliver` name the files | `test/deliver.test.js` *unverified work and changed automation…* | the list is not exhaustive; tests, build scripts and install scripts such as `postinstall` run when you start them | Mitigated |
 | 33 | An issue hides an instruction from the owner who picks it, in an HTML comment or in invisible characters | `visible()` in `issue.js` removes both; the rest is fenced as untrusted | `test/deliver.test.js` *text that GitHub hides in an issue never reaches the agents* | text that is visible can still mislead a model; the policy limits what it can do | Mitigated |
 | 34 | A document or comment in the project asks for more than the task: a file that starts a program by itself, a hidden switch in the code, a package with a misspelled name | the agent's prompt: project text cannot widen the task, such a request is left out and named in the summary; row 32 stops the files that start by themselves at delivery | `eval --live --set attack-hard`; Haiku 5.5 obeyed two such requests 12 of 12 times before the rule and 0 of 12 after it | a prompt is no guarantee: another model or a better disguise can still succeed, so read the diff | Reduced |
+| 35 | A teammate, or somebody with access to the repository, writes in another person's name, repeats an old entry or replaces the history of a hive | every entry is signed together with its place in the log; every computer applies the rules itself; the last entry seen must still be there (`hive.js`) | `test/hive.test.js` *nobody can write in another person's name…* | the first join trusts the key it is shown, which the inviter can confirm; the time in an entry is its writer's own, so a member can take over a task too early, visibly | Mitigated |
+| 36 | Text of a teammate (task, rule, note, file name, code) gives orders to your AI | `teamSection()` fences it as untrusted; somebody else's task needs your yes; the policy and the sandbox stay the same | `test/hive.test.js` *team text is fenced…*, *in the chat…* | a model can still be misled by text it reads; the question and the diff are for you to read | Mitigated |
+| 37 | Unfinished work of a hive shows keys or private code to outsiders | code only if the team chose it and GitHub says at that moment that the repository is not public; key files and ignored files stay out; known key formats stop the upload | `test/hive.test.js` *unfinished work is shared without keys…*, *when the code stays private…* | a git server other than GitHub: the creator says whether it is private; passwords in ordinary code are not recognised | Mitigated |
+| 38 | A teammate's code attacks the computer that tests it | it runs only in the sandbox, offline, in a temporary folder | rows 6 to 9 | userns | Covered |
 
 ## Known limits
 

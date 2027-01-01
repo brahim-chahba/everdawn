@@ -84,6 +84,7 @@ Agents work on a private copy. Your project changes only when you say `/apply`, 
 | Solve an issue | `/issue 12`, then `/branch` or `/pr` |
 | Use another AI | `/model codex`, and `/login` if needed |
 | Let a second AI check the work | `/critic codex` |
+| Work with other people on one project | `/hive` |
 | Watch the agents in the browser | `/watch` |
 | Throw everything away | `/undo` |
 
@@ -99,6 +100,19 @@ Type `/` to see all commands. From a script, use one line: `everdawn issue 12 --
 | `parallel` | up to 3 writers at once, then merged and checked | large tasks; uses the most tokens |
 
 **Let another AI check the work** with `/critic codex` (or `--critic codex` in a script). It gets the task and the changed project, runs the code and sends mistakes back; `/critic off` ends it.
+
+### Hive: work together
+
+Several people on one project, each with their own AI, without a server: the team's state lives in the git repository you share.
+
+```text
+› /hive create              start it
+› /hive plan a web shop     split the goal into tasks
+› /hive invite octocat      bring somebody in
+› /hive work 3              take a task and let your AI do it
+```
+
+A task has one owner, agreed rules and finished work reach everybody's AI, and after each request Everdawn tests your unfinished work together with the others'. In a public repository the others see only names of files and functions, not unfinished code. More: [Hive](docs/hive.md).
 
 ### Mission Control
 
