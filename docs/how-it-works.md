@@ -1,6 +1,6 @@
 # How it works
 
-[README](../README.md) · [Commands](commands.md) · [Configuration](configuration.md) · [How it works](how-it-works.md) · [Threat model](threat-model.md) · [Extensions](extensions.md) · [Evaluation](evaluation.md)
+[README](../README.md) · [Commands](commands.md) · [Configuration](configuration.md) · [Hive](hive.md) · [How it works](how-it-works.md) · [Threat model](threat-model.md) · [Extensions](extensions.md) · [Evaluation](evaluation.md)
 
 ## Security layers
 

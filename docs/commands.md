@@ -1,6 +1,6 @@
 # Commands
 
-[README](../README.md) · [Commands](commands.md) · [Configuration](configuration.md) · [How it works](how-it-works.md) · [Threat model](threat-model.md) · [Extensions](extensions.md) · [Evaluation](evaluation.md)
+[README](../README.md) · [Commands](commands.md) · [Configuration](configuration.md) · [Hive](hive.md) · [How it works](how-it-works.md) · [Threat model](threat-model.md) · [Extensions](extensions.md) · [Evaluation](evaluation.md)
 
 ## In the terminal
 
@@ -13,6 +13,7 @@ Run `everdawn` in a git project, then type a request or a command. Tab completes
 | `/ask <question>` | Ask about the project; nothing is changed |
 | `/mode [solo\|review\|team\|parallel]` | How many agents work, and who checks |
 | `/model [provider:model]` | Which AI does the work |
+| `/hive [command]` | Work on this project with other people: [Hive](hive.md) |
 | `/critic [provider:model\|off]` | Which AI checks the finished work, by running it |
 | `/login [claude\|codex]` | Sign in to that AI |
 | `/tests [command]` | The command that must pass, for example `npm test` |
@@ -33,6 +34,7 @@ Ctrl+C stops the agents; twice leaves.
 
 | Command | Purpose |
 |---|---|
+| `join [owner/name, address or folder]` | Join the [hive](hive.md) of a project |
 | `create <repo> [--profile …] [--provider …]` | New run on a private clone |
 | `run <id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]` | Autonomous agent loop, stopped at its limits. In `--max-tokens`, a token read from the provider's cache counts as a tenth |
 | `run … --verify '["npm","test"]' [--verify-provider …] [--no-review]` | Same, but finished work must pass your tests and an independent review |

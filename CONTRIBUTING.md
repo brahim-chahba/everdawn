@@ -23,6 +23,7 @@ A clone keeps its `.env`, logins and runs in its own folder, an installed Everda
 | `src/policy.js`, `src/tools.js`, `src/sandbox.sh` | the gate, the tools and the sandbox |
 | `src/event-log.js` | the chained log |
 | `src/verify.js`, `src/roles.js`, `src/parallel.js` | checks, helper agents, parallel writers |
+| `src/hive.js`, `src/hive-chat.js` | several people on one project: the shared log and its commands |
 | `src/issue.js`, `src/deliver.js` | from an issue to a branch or pull request |
 | `evals/` | tasks with hidden checks, to measure agents |
 | `demo/` | the live demos; `npm test` uses parts of them |

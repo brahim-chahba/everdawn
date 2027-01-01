@@ -18,6 +18,9 @@ const SECRET_PATTERNS = [
   /\b(?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*\S{6,}/i,
 ];
 
+// The last pattern also fits ordinary code, such as `token = nextToken()`, so for code only the real key formats count.
+export const looksSecret = (text) => SECRET_PATTERNS.slice(0, -1).some((pattern) => pattern.test(text));
+
 export async function repoKey(directory) {
   const roots = (await git(directory, ["rev-list", "--max-parents=0", "HEAD"])).split("\n").filter(Boolean).sort();
   if (!roots[0]) throw new Error("Repository has no commits");
