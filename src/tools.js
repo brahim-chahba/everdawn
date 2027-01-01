@@ -11,7 +11,7 @@ import { installedFor, packageHint } from "./packages.js";
 import { checkpoint, currentProvider, execute, git } from "./workspace.js";
 
 const sandboxScript = fileURLToPath(new URL("./sandbox.sh", import.meta.url));
-const mutating = new Set(["patch", "write", "move", "remove", "exec", "test", "checkpoint", "mcp", "remember"]);
+const mutating = new Set(["patch", "write", "move", "remove", "exec", "test", "checkpoint", "mcp", "remember", "install"]);
 const MAX_FILES = 12;
 const MAX_OUTPUT = 64 * 1024;
 const ignored = new Set([".git", "node_modules"]);
@@ -183,12 +183,20 @@ export class ToolRunner {
     return { path: args.path, removed: true };
   }
 
+  // The AI only names packages. Whether, how and where they are installed is decided outside (shell.js, install.js).
+  async install(args) {
+    if (!this.context.install) throw new Error("Nobody is here to allow an installation. Name the package in your summary, so that the owner can install it");
+    const packages = args.packages ?? [];
+    if (!Array.isArray(packages) || packages.length > 20 || packages.some((name) => typeof name !== "string") || (args.folder !== undefined && typeof args.folder !== "string")) throw new Error('install args are {"packages":["zod"],"folder":".","dev":false}');
+    return this.context.install({ packages, folder: args.folder, dev: args.dev === true, manager: args.manager });
+  }
+
   async exec(args, { seconds = 120 } = {}) {
     if (!Array.isArray(args.command) || args.command.length === 0 || args.command.some((part) => typeof part !== "string")) throw new Error("command must be a non-empty string array");
     const network = args.network === true ? "allow" : "deny";
     // fd 3 carries the sandbox's stop reason; empty means the sandbox failed before the command ran.
     const result = await execute("sh", [sandboxScript, this.run.workspace, network, ...args.command], {
-      stdio: ["pipe", "pipe", "pipe", "pipe"], maxOutput: 1024 * 1024, env: { EVERDAWN_SANDBOX_TIMEOUT_S: String(seconds), ...process.env, ...await installedFor(this.run.source) },
+      stdio: ["pipe", "pipe", "pipe", "pipe"], maxOutput: 1024 * 1024, env: { EVERDAWN_SANDBOX_TIMEOUT_S: String(seconds), ...process.env, ...await installedFor(this.run.source, this.run.packages) },
     });
     const stopReason = result.status.trim() || "sandbox-error";
     const hint = result.code !== 0 && packageHint(`${result.stdout}\n${result.stderr}`);

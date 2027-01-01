@@ -4,8 +4,8 @@ const editTools = [...readTools, "patch", "write", "move", "remove", "remember"]
 export const PROFILES = Object.freeze({
   "read-only": new Set(readTools),
   edit: new Set(editTools),
-  test: new Set([...editTools, "exec", "test", "mcp"]),
-  "network-approved": new Set([...editTools, "exec", "test", "mcp"]),
+  test: new Set([...editTools, "exec", "test", "mcp", "install"]),
+  "network-approved": new Set([...editTools, "exec", "test", "mcp", "install"]),
 });
 
 export function authorize(profile, tool, args = {}, context = {}) {

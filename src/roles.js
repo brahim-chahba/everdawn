@@ -69,7 +69,7 @@ export async function snapshot(run, commit, label) {
 export async function openRole(run, commit, role, provider, agent = role) {
   const { directory, workspace } = await snapshot(run, commit, ROLES[role].label);
   const child = {
-    id: path.basename(directory), home: run.home, source: run.source, directory, workspace, role,
+    id: path.basename(directory), home: run.home, source: run.source, packages: run.packages, directory, workspace, role,
     profile: run.profile, baseHead: run.baseHead, tools: ROLES[role].tools,
     log: new EventLog(path.join(directory, "events.jsonl"), { agent }),
   };
