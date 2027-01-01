@@ -12,6 +12,10 @@ function inTurn(file, action) {
   return turn;
 }
 
+// The clock can jump back, on WSL by a second a minute. Logs are compared by time, so their time never does.
+let latest = 0;
+const now = () => new Date(latest = Math.max(latest, Date.now())).toISOString();
+
 function stable(value) {
   if (Array.isArray(value)) return value.map(stable);
   if (value && typeof value === "object") {
@@ -68,7 +72,7 @@ export class EventLog {
     const events = await this.read();
     const unsigned = {
       seq: events.length + 1,
-      time: new Date().toISOString(),
+      time: now(),
       type,
       ...(this.agent ? { agent: this.agent } : {}),
       data,

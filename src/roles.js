@@ -8,7 +8,7 @@ import { git } from "./workspace.js";
 
 const READ = ["list", "search", "read", "diff"];
 export const READ_HINT = 'read args are {"path":"..."}, or {"paths":["...","..."]} for up to 12 files in one step. A file shown only as <N chars> did not fit: read it again on its own.';
-export const COMMAND_HINT = 'exec and test args are {"command":["npm","test"]}: the program and its arguments, run without a shell.';
+export const COMMAND_HINT = 'exec and test args are {"command":["npm","test"]}: the program and its arguments, run without a shell. Packages the owner installed (node_modules, .venv) are there while a command runs, although list does not show them. Check by loading one, not by reading package.json: if it works but package.json does not name it, the owner has just added it, so leave package.json alone. Nothing can be downloaded; if a package is missing, name it in the summary.';
 
 // The helpers around the one writer. Each works on a disposable copy and starts fresh: it sees the task
 // and the files, never the writer's reasoning or memory. `tools` can only narrow the run's profile.
@@ -69,7 +69,7 @@ export async function snapshot(run, commit, label) {
 export async function openRole(run, commit, role, provider, agent = role) {
   const { directory, workspace } = await snapshot(run, commit, ROLES[role].label);
   const child = {
-    id: path.basename(directory), home: run.home, directory, workspace, role,
+    id: path.basename(directory), home: run.home, source: run.source, directory, workspace, role,
     profile: run.profile, baseHead: run.baseHead, tools: ROLES[role].tools,
     log: new EventLog(path.join(directory, "events.jsonl"), { agent }),
   };
