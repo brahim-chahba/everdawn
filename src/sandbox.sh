@@ -13,6 +13,7 @@ case $timeout_s in ""|*[!0-9]*|0) echo "sandbox: EVERDAWN_SANDBOX_TIMEOUT_S must
 extension_dir=${EVERDAWN_SANDBOX_EXTENSION_DIR:-}
 [ -z "$extension_dir" ] || [ -d "$extension_dir" ] || { echo "sandbox: EVERDAWN_SANDBOX_EXTENSION_DIR must be a directory" >&2; exit 64; }
 discard=${EVERDAWN_SANDBOX_DISCARD:-0}
+packages=${EVERDAWN_SANDBOX_PACKAGES:-}
 
 root=$(mktemp -d "${TMPDIR:-/tmp}/everdawn-sandbox.XXXXXX")
 cleanup() { rm -rf "$root"; }
@@ -31,7 +32,8 @@ unshare --user --map-root-user --mount --pid --fork $net_args sh -eu -c '
   timeout_s=$4
   extension_dir=$5
   discard=$6
-  shift 6
+  packages=$7
+  shift 7
   # The stop reason goes to fd 3, which the command never receives, so it cannot be forged.
   report() { { echo "$1" >&3; } 2>/dev/null || true; }
   mount -t tmpfs -o mode=755 tmpfs "$root"
@@ -51,6 +53,14 @@ unshare --user --map-root-user --mount --pid --fork $net_args sh -eu -c '
     mkdir "$root/workspace/.git"
     mount --bind "$workspace/.git" "$root/workspace/.git"
     mount -o remount,bind,ro "$root/workspace/.git"
+  fi
+  # The packages the owner installed, read-only: git ignores them, so the copy has none and tests could not run.
+  keep=""
+  if [ -n "$packages" ] && [ -d "$packages" ] && [ ! -L "$packages" ] && [ ! -e "$workspace/node_modules" ]; then
+    mkdir "$root/workspace/node_modules"
+    mount --bind "$packages" "$root/workspace/node_modules"
+    mount -o remount,bind,ro "$root/workspace/node_modules"
+    keep="--exclude=/node_modules"
   fi
   # MCP servers: the verified extension files, read-only at /extension (never inside the workspace).
   if [ -n "$extension_dir" ]; then
@@ -94,6 +104,6 @@ unshare --user --map-root-user --mount --pid --fork $net_args sh -eu -c '
     esac
   fi
   # Hooks advise or block; they never change the workspace, so their writes are thrown away.
-  [ "$discard" = 1 ] || rsync -rlpt --delete --exclude=/.git "$root/workspace/" "$workspace/"
+  [ "$discard" = 1 ] || rsync -rlpt --delete --exclude=/.git $keep "$root/workspace/" "$workspace/"
   exit "$code"
-' sh "$root" "$workspace" "$quota_mb" "$timeout_s" "$extension_dir" "$discard" "$@"
+' sh "$root" "$workspace" "$quota_mb" "$timeout_s" "$extension_dir" "$discard" "$packages" "$@"

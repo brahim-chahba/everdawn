@@ -5,6 +5,7 @@ import { createInterface } from "node:readline/promises";
 import { runAgent } from "./agent.js";
 import { deliver, selfStarting } from "./deliver.js";
 import { createProject, detectTests, issueTask, loadIssue, openProject } from "./issue.js";
+import { putOut, takeBack, takeIn, waiting } from "./live.js";
 import { withLock } from "./lock.js";
 import { assertProvider, login, parseProvider } from "./providers.js";
 import { roleLogs } from "./roles.js";
@@ -12,7 +13,7 @@ import { c, clean, sunrise, wrap } from "./screen.js";
 import { ToolRunner } from "./tools.js";
 import { withCritic } from "./verify.js";
 import { listRuns, missionState, reason, sentence, serveWatch } from "./watch.js";
-import { createRun, currentProvider, git, homeDirectory, loadRun, rollback, switchProvider } from "./workspace.js";
+import { createRun, currentProvider, git, homeDirectory, loadRun, switchProvider } from "./workspace.js";
 
 // The ways of working, from the cheapest to the most thorough.
 export const MODES = {
@@ -134,10 +135,10 @@ const COMMANDS = {
   tests: ["[command]", "the command that must pass, for example npm test"],
   issue: ["<address, number or file>", "solve an issue and prepare a branch"],
   diff: ["", "what changed so far"],
-  apply: ["", "put the changes into your project's files"],
+  apply: ["", "put changes that still wait into your project's files"],
   branch: ["[name]", "put the changes on a new branch of your project"],
   pr: ["", "push that branch and open a pull request on GitHub"],
-  undo: ["", "throw all changes of this session away"],
+  undo: ["", "take the changes back, in your project too"],
   demo: ["<name>", "show what Everdawn can do, on example projects"],
   watch: ["", "open Mission Control in the browser"],
   runs: ["", "earlier sessions of this project"],
@@ -228,8 +229,7 @@ export async function startShell(directory) {
     say(shown());
     say(c.dim(`  folder   ${project}`));
     if (stale) say(c.warn(`  Could not bring it up to date, so this is the last downloaded version: ${clean(stale)}`));
-    if (await git(project, ["status", "--short"])) say(c.warn("  You have uncommitted changes. The agents work from your last commit and will not see them."));
-    say(c.dim("  Describe a change in your own words, or type / for commands. The agents work on a private copy."));
+    say(c.dim("  Describe a change in your own words, or type / for commands. Finished work goes into your files; /undo takes it back."));
   };
   // A project named on the command line must open; without one, Everdawn also starts outside a project.
   const first = await openProject(directory ?? ".", { home }).catch((error) => { if (directory) throw error; });
@@ -239,8 +239,12 @@ export async function startShell(directory) {
   const needProject = () => { if (!project) throw new Error("Choose a project first: /open owner/name, /open <folder> or /create <folder>"); return project; };
 
   const session = async () => {
-    if (!run) run = await createRun(needProject(), "test", settings.provider, home);
-    else if (await currentProvider(run) !== settings.provider) await withLock(path.join(run.directory, "writer.lock"), () => switchProvider(run, settings.provider), { wait: 0, purpose: "This run" });
+    if (!run) {
+      const next = await createRun(needProject(), "test", settings.provider, home);
+      await takeIn(next);
+      run = next;
+    } else if (run.project && !await takeIn(run)) say(c.warn("  Work of an earlier request still waits: /apply uses it, /undo drops it. Until then the agents do not see your newest edits."));
+    if (await currentProvider(run) !== settings.provider) await withLock(path.join(run.directory, "writer.lock"), () => switchProvider(run, settings.provider), { wait: 0, purpose: "This run" });
     return run;
   };
   const needRun = () => { if (!run) throw new Error("Nothing has been done in this session yet"); return run; };
@@ -311,15 +315,10 @@ export async function startShell(directory) {
     },
     async apply() {
       const current = needRun();
-      const files = await changedFiles(current);
-      if (!files.length) throw new Error("There is nothing to apply");
+      const made = await waiting(current);
+      if (!made.files.length) throw new Error("There is nothing to apply");
       const last = (await current.log.read()).findLast((event) => event.type === "run.completed");
-      say(`  ${files.length} file${files.length > 1 ? "s" : ""} in ${current.source}: ${files.slice(0, 8).map(({ name }) => clean(name)).join(", ")}${files.length > 8 ? " …" : ""}${last?.data.verified ? "" : c.warn("  (not checked)")}`);
-      warnAutomation(selfStarting(files.map(({ name }) => name)));
-      if (!/^y(es)?$/i.test(await ask("  Change these files in your project? [y/N] ") ?? "")) { say(c.dim("  Nothing changed.")); return; }
-      await git(current.workspace, ["add", "--all", "--intent-to-add"]);
-      try { await pipe(["git", "-C", current.workspace, "diff", "--binary", "HEAD"], ["git", "-C", current.source, "apply"]); } finally { await git(current.workspace, ["reset", "--quiet", "--mixed", "HEAD"]); }
-      say(c.good("  Done. Look at it with git diff; nothing is committed."));
+      await land(current, made, last?.data.verified ? "" : "(not checked)");
     },
     async branch(text) { await hand(needRun(), { branch: text || undefined }); },
     async pr() {
@@ -327,7 +326,7 @@ export async function startShell(directory) {
       if (!/^y(es)?$/i.test(await ask("  Push a branch and open a pull request on GitHub? [y/N] ") ?? "")) { say(c.dim("  Nothing was sent.")); return; }
       await hand(current, { pr: true, issue: current.issue });
     },
-    async undo() { await rollback(needRun()); say("  All changes of this session are gone. Your project was never touched."); },
+    async undo() { await takeBack(needRun()); say("  Taken back: your project is as it was after your own last edit."); },
     async demo(text) {
       if (!Object.hasOwn(DEMOS, text)) {
         for (const [name, { text: about }] of Object.entries(DEMOS)) say(`  ${c.sky(name.padEnd(15))} ${c.dim(about)}`);
@@ -365,9 +364,24 @@ export async function startShell(directory) {
     new() { run = undefined; say("  New session."); },
   };
 
+  // Puts work into the project; asks first when there is a `reason` for a second look.
+  async function land(current, made, reason) {
+    const list = `${made.files.length} file${made.files.length > 1 ? "s" : ""} in ${current.source}: ${made.files.slice(0, 8).map(clean).join(", ")}${made.files.length > 8 ? " …" : ""}`;
+    const risky = selfStarting(made.files);
+    if (reason || risky.length) {
+      say(`  ${list}  ${c.warn(reason)}`);
+      warnAutomation(risky);
+      if (!/^y(es)?$/i.test(await ask("  Change these files in your project? [y/N] ") ?? "")) { say(c.dim("  Not in your files yet. /apply asks again, /undo drops it, or just say what to change.")); return; }
+    }
+    await putOut(current, made);
+    say(c.good(`  ✔ In your files${reason || risky.length ? "" : `: ${list}`}`));
+    say(c.dim("  /undo takes it back, /diff shows it, /branch makes a branch. Nothing is committed."));
+  }
+
   async function hand(current, options) {
     const result = await deliver(current, options);
     say(`  ${c.good("✔")} ${result.url ? `Pull request: ${c.sky(result.url)}` : `Branch ${c.white(result.branch)}, ${result.files.length} file${result.files.length > 1 ? "s" : ""}`}${result.verified ? "" : c.warn("  (not checked)")}`);
+    if (current.project && current.baseHead !== current.head) say(c.warn("  It also contains your own changes that were not committed, as a commit of their own."));
     warnAutomation(result.automation ?? []);
     if (!result.url) say(c.dim(`    Look at it: git diff ${current.baseHead.slice(0, 8)} ${result.branch}`));
   }
@@ -404,8 +418,9 @@ export async function startShell(directory) {
           const current = await session();
           say();
           const result = await perform(current, line, work(settings.mode, command, settings.critic));
-          const files = await report(current, result);
-          if (files.length) say(c.dim("  /diff shows it, /apply puts it into your project, /branch makes a branch, or just say what to change"));
+          await report(current, result);
+          const made = await waiting(current);
+          if (made.files.length) await land(current, made, result.stopped ? "(not finished or not accepted)" : current.project ? "" : "(this session works on a copy)");
         }
       } catch (error) { say(`  ${c.bad("✖")} ${clean(error.message)}`); }
       say();
@@ -419,16 +434,4 @@ async function foreground(work) {
   const ignore = () => {};
   process.on("SIGINT", ignore);
   try { return await work(); } finally { process.off("SIGINT", ignore); }
-}
-
-// Bytes go straight from one program to the other, so binary files survive.
-function pipe(from, to) {
-  return new Promise((resolve, reject) => {
-    const source = spawn(from[0], from.slice(1), { stdio: ["ignore", "pipe", "ignore"] });
-    const target = spawn(to[0], to.slice(1), { stdio: [source.stdout, "ignore", "pipe"] });
-    let error = "";
-    target.stderr.on("data", (chunk) => { error += chunk; });
-    for (const child of [source, target]) child.on("error", reject);
-    target.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`The changes do not fit your files as they are now: ${error.trim().split("\n")[0]}`))));
-  });
 }

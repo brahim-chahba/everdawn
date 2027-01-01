@@ -60,10 +60,11 @@ everdawn
 ```text
 › Add input validation to the signup form
 › /diff            see what changed
+› /undo            take it back
 › /branch          keep it on a new branch
 ```
 
-Agents work on a private copy. Your project changes only when you say `/apply`, `/branch` or `/pr`.
+You work in your own folder: the agents see your files as they are now, committed or not, and finished work goes straight into them. Nothing is committed. Behind the scenes the agents still work on a protected copy, so no command of theirs runs in your folder. Everdawn asks first when work was not accepted, or when it contains files that programs run by themselves.
 
 <details>
 <summary><b>The doctor says "user namespaces blocked"</b></summary>
@@ -122,11 +123,11 @@ flowchart LR
   Checks -->|accepted| Result([Diff, branch or pull request])
 ```
 
-1. Everdawn makes a private copy of your project.
+1. Everdawn keeps a private copy in step with your project, your uncommitted changes included.
 2. The AI proposes one action at a time. The gate allows or refuses it.
 3. Allowed commands run in the sandbox. The result, an error or a refusal goes back to the AI.
 4. The finished work must pass your tests and the reviewers. Rejected work is repaired at most twice.
-5. You read the result and decide.
+5. Accepted work goes into your files, uncommitted. You read it and decide; `/undo` takes it back.
 
 More detail: [how it works](docs/how-it-works.md).
 
@@ -185,7 +186,7 @@ Measure it yourself: [evaluation](docs/evaluation.md).
 They are more mature, and you can use both *inside* Everdawn. Everdawn adds one strict set of rules for every model, a check by a fresh agent, and a record that shows tampering.
 
 **Can it change my files without asking?**
-No. Agents work on a copy until you say `/apply`, `/branch` or `/pr`. It never merges a pull request.
+In the chat, finished and accepted work goes into your files, like in other coding tools; `/undo` takes it back. It asks first when the work was not accepted or contains files that programs run by themselves. If you changed the same lines meanwhile, nothing is changed. `run` and `issue` in a script never touch your files. It never commits to your branch and never merges a pull request.
 
 **Can an agent use the internet?**
 No. A person can allow the network for one single command, never for an agent working alone.

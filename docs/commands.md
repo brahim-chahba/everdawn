@@ -18,10 +18,10 @@ Run `everdawn` in a git project, then type a request or a command. Tab completes
 | `/tests [command]` | The command that must pass, for example `npm test` |
 | `/issue <address, number or file>` | Solve an issue and prepare a branch |
 | `/diff` | What changed so far |
-| `/apply` | Put the changes into your project's files |
+| `/apply` | Put changes that still wait into your project's files |
 | `/branch [name]` | Put the changes on a new branch |
 | `/pr` | Push that branch and open a pull request |
-| `/undo` | Throw away all changes of this session |
+| `/undo` | Take back what the agents did since your own last edit or commit, in your project too |
 | `/demo <name>` | Show what Everdawn can do, on example projects |
 | `/watch` | Open Mission Control in the browser |
 | `/runs`, `/resume <number>`, `/new` | Earlier sessions, continue one, start fresh |
@@ -65,7 +65,7 @@ everdawn rollback <run-id>         # back to the baseline checkpoint
 
 ## Where your work is
 
-Every run works on its own git clone under `.everdawn/runs/<id>/`. Your repository changes only when you ask for the result: `deliver` adds a branch and leaves your files and the current branch alone, and `/apply` in the terminal changes your files.
+Every run works on its own git clone under `.everdawn/runs/<id>/`. In the chat this copy follows your project: before each request it takes in your edits and commits, new files included, and afterwards finished work goes into your files. Files that git ignores are never copied; new or changed key files (`.env`, `*.pem`, `*.key`, SSH keys) are left out too. The commands `run`, `issue` and `deliver` start from your last commit and never touch your files: `deliver` adds a branch.
 
 The `.everdawn` folder is in your home folder, or in the clone if you run Everdawn from one. Set `EVERDAWN_HOME` to use another one. A `.everdawn` folder inside a project is never used, because the project could be hostile.
 
