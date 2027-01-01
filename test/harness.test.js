@@ -403,10 +403,10 @@ sandboxTest("commands inherit deterministic resource ceilings and output is capp
     command: ["prlimit", "--pid", "0", "--output", "RESOURCE,SOFT,HARD", "--noheadings"],
   }, { operationId: "exec-resource-limits" });
   assert.equal(limits.code, 0, limits.stderr);
-  assert.match(limits.stdout, /^AS\s+2147483648\s+2147483648$/m);
-  assert.match(limits.stdout, /^CPU\s+60\s+61$/m);
+  assert.match(limits.stdout, /^DATA\s+2147483648\s+2147483648$/m);
+  assert.match(limits.stdout, /^CPU\s+480\s+481$/m);
   assert.match(limits.stdout, /^FSIZE\s+67108864\s+67108864$/m);
-  assert.match(limits.stdout, /^NOFILE\s+256\s+256$/m);
+  assert.match(limits.stdout, /^NOFILE\s+4096\s+4096$/m);
   assert.match(limits.stdout, /^NPROC\s+256\s+256$/m);
 
   const output = await tools.invoke("exec", {

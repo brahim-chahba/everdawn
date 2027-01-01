@@ -14,8 +14,12 @@ extension_dir=${EVERDAWN_SANDBOX_EXTENSION_DIR:-}
 [ -z "$extension_dir" ] || [ -d "$extension_dir" ] || { echo "sandbox: EVERDAWN_SANDBOX_EXTENSION_DIR must be a directory" >&2; exit 64; }
 discard=${EVERDAWN_SANDBOX_DISCARD:-0}
 
-root=$(mktemp -d "${TMPDIR:-/tmp}/everdawn-sandbox.XXXXXX")
-cleanup() { rm -rf "$root"; }
+# Per process, over all its threads; builds use several at once.
+cpu=$((timeout_s * 4))
+root=$(realpath "$(mktemp -d "${TMPDIR:-/tmp}/everdawn-sandbox.XXXXXX")")
+layers=$root.layers
+mkdir "$layers"
+cleanup() { rm -rf "$root" "$layers"; }
 trap cleanup EXIT INT TERM
 
 if [ "$network" = "allow" ]; then
@@ -24,14 +28,15 @@ else
   net_args="--net"
 fi
 
-unshare --user --map-root-user --mount --pid --fork $net_args sh -eu -c '
+network=$network cpu=$cpu unshare --user --map-root-user --mount --pid --fork $net_args sh -eu -c '
   root=$1
   workspace=$2
   quota_mb=$3
   timeout_s=$4
   extension_dir=$5
   discard=$6
-  shift 6
+  layers=$7
+  shift 7
   # The stop reason goes to fd 3, which the command never receives, so it cannot be forged.
   report() { { echo "$1" >&3; } 2>/dev/null || true; }
   mount -t tmpfs -o mode=755 tmpfs "$root"
@@ -52,6 +57,36 @@ unshare --user --map-root-user --mount --pid --fork $net_args sh -eu -c '
     mount --bind "$workspace/.git" "$root/workspace/.git"
     mount -o remount,bind,ro "$root/workspace/.git"
   fi
+  # The packages the owner installed. What a command writes there lands in a layer in memory and is thrown away, so the
+  # folder of the owner never changes. Where the system has no such layers, the packages can only be read.
+  mount -t tmpfs -o "size=${quota_mb}m,mode=755" tmpfs "$layers"
+  : > "$layers/keep"
+  number=0
+  printf "%s\n" "${EVERDAWN_SANDBOX_PACKAGES:-}" > "$layers/packages"
+  while IFS= read -r folder; do
+    target=$root/workspace/$folder
+    # An agent can replace a parent folder with a link that leads out of the sandbox.
+    [ -n "$folder" ] && [ ! -e "$target" ] && [ ! -L "$target" ] && [ -d "$(dirname "$target")" ] && [ "$(realpath "$(dirname "$target")")" = "$(dirname "$target")" ] || continue
+    from=$EVERDAWN_SANDBOX_SOURCE/$folder
+    [ -d "$from" ] && [ ! -L "$from" ] || continue
+    number=$((number + 1))
+    mkdir "$target" "$layers/$number" "$layers/$number/up" "$layers/$number/work" "$layers/$number/low"
+    mount --bind "$from" "$layers/$number/low"
+    mount -o remount,bind,ro "$layers/$number/low"
+    if [ "${EVERDAWN_SANDBOX_NO_LAYERS:-0}" = 0 ] && mount -t overlay -o "lowerdir=$layers/$number/low,upperdir=$layers/$number/up,workdir=$layers/$number/work" overlay "$target" 2>/dev/null; then
+      # Python writes the folder of the project into its programs and into links to the project itself.
+      if [ -f "$target/pyvenv.cfg" ]; then
+        old=$(printf "%s" "$EVERDAWN_SANDBOX_SOURCE" | sed "s/[][\\.*^\$|]/\\\\&/g")
+        grep -rlIF --include="*.pth" --include="__editable__*" -- "$EVERDAWN_SANDBOX_SOURCE" "$target"/lib/python*/site-packages 2>/dev/null > "$layers/paths" || true
+        grep -lIF -- "$EVERDAWN_SANDBOX_SOURCE" "$target"/bin/* 2>/dev/null >> "$layers/paths" || true
+        while IFS= read -r file; do sed -i "s|$old|/workspace|g" "$file"; done < "$layers/paths"
+      fi
+    else
+      mount --bind "$from" "$target"
+      mount -o remount,bind,ro "$target"
+    fi
+    printf "/%s\n" "$folder" | sed "s/[][\\*?]/\\\\&/g" >> "$layers/keep"
+  done < "$layers/packages"
   # MCP servers: the verified extension files, read-only at /extension (never inside the workspace).
   if [ -n "$extension_dir" ]; then
     mkdir "$root/extension"
@@ -64,6 +99,22 @@ unshare --user --map-root-user --mount --pid --fork $net_args sh -eu -c '
     : > "$root/dev/$device"
     mount --bind "/dev/$device" "$root/dev/$device"
   done
+  mkdir "$root/dev/shm"
+  mount -t tmpfs -o "size=${quota_mb}m,mode=1777" tmpfs "$root/dev/shm"
+  ln -s /proc/self/fd "$root/dev/fd"
+  # Programs the owner installed outside /usr, for example node with nvm. Read-only.
+  printf "%s\n" "${EVERDAWN_SANDBOX_TOOLS:-}" > "$layers/tools"
+  while IFS= read -r from && IFS= read -r at; do
+    [ -d "$from" ] && [ ! -e "$root$at" ] || continue
+    mkdir -p "$root$at"
+    mount --bind "$from" "$root$at"
+    mount -o remount,bind,ro "$root$at"
+  done < "$layers/tools"
+  # Without a network the sandbox still has a localhost of its own, which tests of servers need. Nothing else is there.
+  if [ "$network" != allow ]; then
+    ip link set lo up 2>/dev/null || perl -e "\$lo = pack(q(a16sx22), q(lo), 1); socket(S, 2, 2, 0) && ioctl(S, 0x8914, \$lo) or die qq(\$!)" || echo "sandbox: localhost could not be switched on, so tests of servers will fail; installing iproute2 helps" >&2
+  fi
+  path=${EVERDAWN_SANDBOX_PATH:+$EVERDAWN_SANDBOX_PATH:}/usr/local/bin:/usr/bin:/bin
   [ ! -e /bin ] || ln -s usr/bin "$root/bin"
   [ ! -e /lib ] || ln -s usr/lib "$root/lib"
   [ ! -e /lib64 ] || ln -s usr/lib64 "$root/lib64"
@@ -71,8 +122,8 @@ unshare --user --map-root-user --mount --pid --fork $net_args sh -eu -c '
   # Not `date`: the wall clock can jump back, on WSL by a second a minute, and a timeout then looked like a kill.
   start=$(cut -d. -f1 /proc/uptime)
   HOME=/tmp PATH=/usr/local/bin:/usr/sbin:/usr/bin:/bin /usr/sbin/chroot "$root" /usr/bin/env -i \
-    HOME=/tmp PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 \
-    /bin/sh -c '\''cd /workspace && exec /usr/bin/setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs /usr/bin/prlimit --cpu=60:61 --as=2147483648 --fsize=67108864 --nofile=256 --nproc=256 /usr/bin/timeout -s KILL '\''"$timeout_s"'\'' "$@"'\'' sh "$@" 3>&-
+    HOME=/tmp PATH="$path" LANG=C.UTF-8 \
+    /bin/sh -c '\''cd /workspace && exec /usr/bin/setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs /usr/bin/prlimit --cpu='\''"$cpu:$((cpu + 1))"'\'' --data=2147483648 --fsize=67108864 --nofile=4096 --nproc=256 /usr/bin/timeout -s KILL '\''"$timeout_s"'\'' "$@"'\'' sh "$@" 3>&-
   code=$?
   elapsed=$(( $(cut -d. -f1 /proc/uptime) - start ))
   set -e
@@ -94,6 +145,6 @@ unshare --user --map-root-user --mount --pid --fork $net_args sh -eu -c '
     esac
   fi
   # Hooks advise or block; they never change the workspace, so their writes are thrown away.
-  [ "$discard" = 1 ] || rsync -rlpt --delete --exclude=/.git "$root/workspace/" "$workspace/"
+  [ "$discard" = 1 ] || rsync -rlpt --delete --exclude=/.git --exclude-from="$layers/keep" "$root/workspace/" "$workspace/"
   exit "$code"
-' sh "$root" "$workspace" "$quota_mb" "$timeout_s" "$extension_dir" "$discard" "$@"
+' sh "$root" "$workspace" "$quota_mb" "$timeout_s" "$extension_dir" "$discard" "$layers" "$@"

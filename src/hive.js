@@ -322,9 +322,9 @@ export async function openHive(source, home) {
       await g(["read-tree", tree], true, index);
       await g(["checkout-index", "--all", `--prefix=${workspace}/`], true, index);
       // Teammates' code: only ever in the sandbox, without network, home folder or keys.
-      const result = await new ToolRunner({ source, workspace }).exec({ command });
+      const result = await new ToolRunner({ source, workspace }).exec({ command }, { seconds: 300 });
       if (result.stopReason === "sandbox-error") throw new Error(`The sandbox failed: ${cutMiddle(result.stderr, 500)}`);
-      return { ok: result.code === 0, output: cutMiddle(`${withoutPassedTests(result.stdout)}\n${result.stderr}`.trim(), 3_000) };
+      return { ok: result.code === 0, output: cutMiddle(`${withoutPassedTests(result.stdout)}\n${result.stderr}${result.hint ? `\n${result.hint}` : ""}`.trim(), 3_000) };
     } finally { await rm(folder, { recursive: true, force: true }); }
   }
 

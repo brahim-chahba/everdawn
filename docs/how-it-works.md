@@ -12,6 +12,16 @@
 | Host git hardening | Workspace-controlled git config can never execute on the host |
 | Event log | Append-only and hash-chained; every decision, call and result is recorded with a stop reason |
 
+## Installed packages
+
+Commands in the sandbox use the packages you have installed: `node_modules` (also in the folders of a monorepo, and from pnpm), `vendor`, Python environments such as `.venv`, and a Node or Python from a version manager. Install them as usual, in your project's folder.
+
+- **Your files stay as they are.** What a command writes into these folders lands in memory and is gone afterwards.
+- **No internet.** The agents cannot download anything. If a package is missing, they name it; install it and ask again.
+- **Servers can be tested.** The sandbox has a `localhost` of its own, which reaches neither your computer nor the internet.
+
+Checked with Express, React with Vite and Vitest, Jest with TypeScript, Next.js, SQLite and sharp, npm workspaces, pnpm, and FastAPI with NumPy. Not supported yet: Yarn Plug'n'Play, the package caches of Go and Rust, and tests that start a browser or a database outside the project. On Linux before 5.11 packages can only be read, which stops Vite.
+
 ## Self-correction
 
 A failed or denied tool call is reported back to the agent. Two denials, or the same failure three times, stop the run; a broken sandbox or event log stops it at once.
@@ -22,7 +32,7 @@ In command output, the agent sees how many tests passed instead of a line for ea
 
 ## Verification
 
-With `--verify`, your command runs first, sandboxed and offline, on a clean copy of the finished work. If it passes, a reviewer with fresh context and read-only tools accepts the change or lists defects. Rejected work goes back for at most two repairs, then the run reports `verified: false` and exits with code 1. Ignored files such as `node_modules` are not in the copy, so the command must work without them. With `--no-review`, nobody notices if the agent weakened your tests.
+With `--verify`, your command runs first, sandboxed and offline, on a clean copy of the finished work. If it passes, a reviewer with fresh context and read-only tools accepts the change or lists defects. Rejected work goes back for at most two repairs, then the run reports `verified: false` and exits with code 1. It may take 5 minutes; `EVERDAWN_SANDBOX_TIMEOUT_S` changes that. With `--no-review`, nobody notices if the agent weakened your tests.
 
 With `--critic provider[:model]`, or `/critic` in the chat, you choose the model that checks. It does every check: without a team it takes the place of the reviewer, but it also writes and runs its own checks, like the tester below; in a team it is both the reviewer and the tester. It sees the task and the changed project, so that provider receives your code too. A model that checks its own work misses what it misunderstood: in our test, a critic on the writer's model accepted 5 of 6 wrong solutions and cost 39 % more. Whether another model finds more is not measured yet.
 

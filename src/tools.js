@@ -7,6 +7,7 @@ import { callMcp } from "./mcp.js";
 import { authorize } from "./policy.js";
 import { addNote } from "./memory.js";
 import { cutMiddle } from "./output.js";
+import { installedFor, packageHint } from "./packages.js";
 import { checkpoint, currentProvider, execute, git } from "./workspace.js";
 
 const sandboxScript = fileURLToPath(new URL("./sandbox.sh", import.meta.url));
@@ -182,13 +183,16 @@ export class ToolRunner {
     return { path: args.path, removed: true };
   }
 
-  async exec(args) {
+  async exec(args, { seconds = 120 } = {}) {
     if (!Array.isArray(args.command) || args.command.length === 0 || args.command.some((part) => typeof part !== "string")) throw new Error("command must be a non-empty string array");
     const network = args.network === true ? "allow" : "deny";
     // fd 3 carries the sandbox's stop reason; empty means the sandbox failed before the command ran.
-    const result = await execute("sh", [sandboxScript, this.run.workspace, network, ...args.command], { stdio: ["pipe", "pipe", "pipe", "pipe"], maxOutput: 1024 * 1024 });
+    const result = await execute("sh", [sandboxScript, this.run.workspace, network, ...args.command], {
+      stdio: ["pipe", "pipe", "pipe", "pipe"], maxOutput: 1024 * 1024, env: { EVERDAWN_SANDBOX_TIMEOUT_S: String(seconds), ...process.env, ...await installedFor(this.run.source) },
+    });
     const stopReason = result.status.trim() || "sandbox-error";
-    return { code: result.code, signal: result.signal, stopReason, stdout: cutMiddle(result.stdout, MAX_OUTPUT), stderr: cutMiddle(result.stderr, MAX_OUTPUT), network };
+    const hint = result.code !== 0 && packageHint(`${result.stdout}\n${result.stderr}`);
+    return { code: result.code, signal: result.signal, stopReason, stdout: cutMiddle(result.stdout, MAX_OUTPUT), stderr: cutMiddle(result.stderr, MAX_OUTPUT), network, ...(hint ? { hint } : {}) };
   }
 
   // MCP server output is third-party data: always labelled untrusted with its origin.

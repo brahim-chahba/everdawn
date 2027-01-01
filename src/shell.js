@@ -7,6 +7,7 @@ import { deliver, selfStarting } from "./deliver.js";
 import { HIVE_VALUES, hiveChat } from "./hive-chat.js";
 import { createProject, detectTests, issueTask, loadIssue, openProject } from "./issue.js";
 import { withLock } from "./lock.js";
+import { packagesMissing } from "./packages.js";
 import { assertProvider, login, parseProvider } from "./providers.js";
 import { openRole, roleLogs } from "./roles.js";
 import { c, clean, sunrise, wrap } from "./screen.js";
@@ -234,6 +235,7 @@ export async function startShell(directory, firstCommand) {
     say(c.dim(`  folder   ${project}`));
     if (stale) say(c.warn(`  Could not bring it up to date, so this is the last downloaded version: ${clean(stale)}`));
     if (await git(project, ["status", "--short"])) say(c.warn("  You have uncommitted changes. The agents work from your last commit and will not see them."));
+    if (await packagesMissing(project)) say(c.warn("  The packages of this project are not installed, so its tests cannot run. Run npm install in its folder (or what the project uses)."));
     say(c.dim("  Describe a change in your own words, or type / for commands. The agents work on a private copy."));
   };
   // A project named on the command line must open; without one, Everdawn also starts outside a project.

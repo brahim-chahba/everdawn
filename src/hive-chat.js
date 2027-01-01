@@ -27,7 +27,7 @@ const slugged = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace
 const short = (text, max = 90) => { const line = clean(text).replace(/\s+/g, " "); return line.length > max ? `${line.slice(0, max - 1)}…` : line; };
 // The lines of a test output that say what went wrong; if none do, its end.
 export const essence = (output) => {
-  const lines = output.split("\n").map((line) => line.replace(/^[#\s]+/, "")).filter((line) => /^not ok|^✖|\w*Error\b.*:|^(expected|actual):|^FAIL/.test(line));
+  const lines = output.split("\n").map((line) => line.replace(/^[#\s]+/, "")).filter((line) => /^not ok|^✖|\w*Error\b.*:|^(expected|actual):|^FAIL|^Not installed/.test(line));
   return lines.length ? [...new Set(lines)].slice(0, 6).join("\n") : output.slice(-600);
 };
 
