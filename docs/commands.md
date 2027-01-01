@@ -47,6 +47,7 @@ Ctrl+C stops the agents; twice leaves.
 | `eval review --provider … --max-tokens N` | Test whether a model catches known bugs as reviewer |
 | `tool <id> <tool> '<json>' [--approve-network] [--approve action,…]` | One manual, human-approved tool call |
 | `status`, `history`, `switch`, `rollback`, `runs` | Inspect and control runs |
+| `doctor` | Check that this computer can run Everdawn and its sandbox |
 | `login [claude\|codex]` | Sign in; Claude if you name none |
 | `health <provider>` | Live provider check |
 | `extension digest <dir>`, `extension add <id> <dir>` | Pin and register an extension |
@@ -66,7 +67,7 @@ everdawn rollback <run-id>         # back to the baseline checkpoint
 
 Every run works on its own git clone under `.everdawn/runs/<id>/`. Your repository changes only when you ask for the result: `deliver` adds a branch and leaves your files and the current branch alone, and `/apply` in the terminal changes your files.
 
-The `.everdawn` folder is where Everdawn is installed. Set `EVERDAWN_HOME` to use another one. A `.everdawn` folder inside a project is never used, because the project could be hostile.
+The `.everdawn` folder is in your home folder, or in the clone if you run Everdawn from one. Set `EVERDAWN_HOME` to use another one. A `.everdawn` folder inside a project is never used, because the project could be hostile.
 
 ## Mission Control
 

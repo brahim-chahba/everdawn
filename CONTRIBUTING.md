@@ -3,11 +3,15 @@
 ## Set up
 
 ```bash
+git clone https://github.com/brahim-chahba/everdawn && cd everdawn
 npm ci
 npm run doctor                       # can this computer run the sandbox?
 npm run check && npm test            # uses no AI and no tokens
 EVERDAWN_SKIP_SANDBOX=1 npm test     # only if user namespaces are not available
+npm link                             # makes `everdawn` start this clone
 ```
+
+A clone keeps its `.env`, logins and runs in its own folder, an installed Everdawn in `~/.everdawn`.
 
 ## Where things are
 

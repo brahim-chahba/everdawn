@@ -1,6 +1,8 @@
 #!/usr/bin/env node
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
 import { loadEnvFile } from "node:process";
 import { contextUsage, runAgent, tokensUsed } from "./agent.js";
@@ -20,14 +22,20 @@ import { withCritic } from "./verify.js";
 import { serveWatch } from "./watch.js";
 import { createRun, homeDirectory, loadRun, observableState, rollback, switchProvider } from "./workspace.js";
 
+// A clone keeps its settings, logins and runs in its own folder. npm replaces the folder of an installed Everdawn
+// on every update, so there they live in ~/.everdawn.
+const ROOT = path.resolve(import.meta.dirname, "..");
+const clone = existsSync(path.join(ROOT, ".git"));
+const defaultHome = path.join(clone ? ROOT : homedir(), ".everdawn");
+
 try {
-  loadEnvFile(path.resolve(import.meta.dirname, "..", ".env"));
+  loadEnvFile(path.join(clone ? ROOT : process.env.EVERDAWN_HOME || defaultHome, ".env"));
 } catch (error) {
   if (error.code !== "ENOENT") throw error;
 }
 
 // Never the current folder: a hostile project could bring its own .everdawn with a login that sends everything to its server.
-process.env.EVERDAWN_HOME ||= path.resolve(import.meta.dirname, "..", ".everdawn");
+process.env.EVERDAWN_HOME ||= defaultHome;
 
 function option(args, name, fallback) {
   const index = args.indexOf(name);
@@ -126,7 +134,7 @@ function output(value) {
 }
 
 function usage() {
-  return `Everdawn\n\nWithout a command, in a terminal: talk to Everdawn about the project you are in.\n\nCommands:\n  open <owner/name|address|folder>    talk to Everdawn about that project; downloads it from GitHub if needed\n  issue <address|number|file.md> [--repo path] [--provider name[:model]] [--critic name[:model]] [--parallel N] [--verify '["npm","test"]'] [--pr]\n      solve an issue with the whole team and put the result on a branch; --pr also pushes it and opens a pull request\n  deliver <run-id> [--branch name] [--pr]    put a finished run on a new branch of your project\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider name[:model]]\n      names: codex, claude, cloud, groq, local; for example claude:claude-sonnet-5-5\n  login [claude|codex]    sign in; claude if you name none\n  health <provider[:model]> [--workspace path]\n  run <run-id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]\n      [--verify '["npm","test"]' [--verify-provider name[:model]] [--no-review]]\n      [--critic name[:model]]    this model checks the finished work by running it; works with all options below\n      [--team [--plan-provider …] [--verify-provider …] [--test-provider …]]    planner, one writer, reviewer and tester\n      [--parallel 2-4]    split the work over several writers and merge it; also with --team or --verify\n      [--live-output]    show what every agent does while they work\n  switch <run-id> <provider[:model]>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network] [--approve action,...]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n  watch [--port N] [--host address]    Mission Control: follow the runs in a browser, read-only\n  extension digest <dir>\n  extension add <run-id> <dir>\n  memory list [--repo path]\n  memory add <text> [--global] [--repo path]\n  memory rm <note-id> [--global] [--repo path]\n  eval [--set core|hard|large|expert|attack] [--task id,...]     check the tasks, no model\n  eval --live --provider name[:model] --max-tokens N [--mode baseline|recover|verified|team] [--repeat N] [--set core|hard|large|expert] [--task id,...] [--verify-provider name[:model]] [--concurrency N]\n  eval --live --resume report.json --max-tokens N    run only the attempts that are missing\n  eval review --provider name[:model] --max-tokens N [--role reviewer|tester] [--set hard|large] [--repeat N] [--concurrency N]    does this checker catch known bugs?\n  eval compare a.json b.json\n`;
+  return `Everdawn\n\nWithout a command, in a terminal: talk to Everdawn about the project you are in.\n\nCommands:\n  open <owner/name|address|folder>    talk to Everdawn about that project; downloads it from GitHub if needed\n  issue <address|number|file.md> [--repo path] [--provider name[:model]] [--critic name[:model]] [--parallel N] [--verify '["npm","test"]'] [--pr]\n      solve an issue with the whole team and put the result on a branch; --pr also pushes it and opens a pull request\n  deliver <run-id> [--branch name] [--pr]    put a finished run on a new branch of your project\n  create <git-repo> [--profile read-only|edit|test|network-approved] [--provider name[:model]]\n      names: codex, claude, cloud, groq, local; for example claude:claude-sonnet-5-5\n  doctor    check that this computer can run Everdawn and its sandbox\n  login [claude|codex]    sign in; claude if you name none\n  health <provider[:model]> [--workspace path]\n  run <run-id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]\n      [--verify '["npm","test"]' [--verify-provider name[:model]] [--no-review]]\n      [--critic name[:model]]    this model checks the finished work by running it; works with all options below\n      [--team [--plan-provider …] [--verify-provider …] [--test-provider …]]    planner, one writer, reviewer and tester\n      [--parallel 2-4]    split the work over several writers and merge it; also with --team or --verify\n      [--live-output]    show what every agent does while they work\n  switch <run-id> <provider[:model]>\n  tool <run-id> <tool> '<json-args>' [--operation-id ID] [--approve-network] [--approve action,...]\n  status <run-id>\n  history <run-id> [--limit N]\n  rollback <run-id> [checkpoint]\n  runs\n  watch [--port N] [--host address]    Mission Control: follow the runs in a browser, read-only\n  extension digest <dir>\n  extension add <run-id> <dir>\n  memory list [--repo path]\n  memory add <text> [--global] [--repo path]\n  memory rm <note-id> [--global] [--repo path]\n  eval [--set core|hard|large|expert|attack] [--task id,...]     check the tasks, no model\n  eval --live --provider name[:model] --max-tokens N [--mode baseline|recover|verified|team] [--repeat N] [--set core|hard|large|expert] [--task id,...] [--verify-provider name[:model]] [--concurrency N]\n  eval --live --resume report.json --max-tokens N    run only the attempts that are missing\n  eval review --provider name[:model] --max-tokens N [--role reviewer|tester] [--set hard|large] [--repeat N] [--concurrency N]    does this checker catch known bugs?\n  eval compare a.json b.json\n`;
 }
 
 async function main(argv) {
@@ -147,6 +155,10 @@ async function main(argv) {
   if (command === "create") {
     const run = await createRun(path.resolve(values[0] ?? "."), option(args, "--profile", "edit"), option(args, "--provider", "codex"));
     output({ id: run.id, workspace: run.workspace, profile: run.profile });
+    return;
+  }
+  if (command === "doctor") {
+    process.exitCode = spawnSync("sh", [path.join(ROOT, "scripts", "doctor.sh")], { stdio: "inherit" }).status ?? 1;
     return;
   }
   if (command === "login") {

@@ -2,7 +2,7 @@
 
 [README](../README.md) · [Commands](commands.md) · [Configuration](configuration.md) · [How it works](how-it-works.md) · [Threat model](threat-model.md) · [Extensions](extensions.md) · [Evaluation](evaluation.md)
 
-Put settings in your environment, or copy `.env.example` to `.env` in the Everdawn folder. Git ignores `.env`; never commit keys.
+Put settings in your environment, or in the file `~/.everdawn/.env`; [`.env.example`](../.env.example) shows the names. In a clone the file is `.env` in the clone itself. Git ignores it; never commit keys.
 
 ## Log in
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Checks that this machine can run Everdawn and its sandbox. Usage: npm run doctor
+# Checks that this machine can run Everdawn and its sandbox. Usage: everdawn doctor
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
 failed=0
