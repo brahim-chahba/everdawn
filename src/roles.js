@@ -70,7 +70,7 @@ export async function openRole(run, commit, role, provider, agent = role) {
   const { directory, workspace } = await snapshot(run, commit, ROLES[role].label);
   const child = {
     id: path.basename(directory), home: run.home, source: run.source, directory, workspace, role,
-    profile: run.profile, baseHead: run.baseHead, tools: ROLES[role].tools,
+    profile: run.profile, baseHead: run.baseHead, team: run.team, tools: ROLES[role].tools,
     log: new EventLog(path.join(directory, "events.jsonl"), { agent }),
   };
   await child.log.append("run.created", { id: child.id, parent: run.id, role, profile: run.profile, provider, baseHead: run.baseHead });

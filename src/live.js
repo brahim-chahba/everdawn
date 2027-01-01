@@ -12,9 +12,9 @@ const SECRETS = [".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_ed25519*"];
 const treeOf = (run, commit) => git(run.workspace, ["rev-parse", `${commit}^{tree}`]);
 
 // The project as it is on disk, without ignored files. The owner's index and object store stay as they are.
-async function projectTree(run) {
-  const objects = await git(run.source, ["rev-parse", "--path-format=absolute", "--git-path", "objects"]);
-  const env = { ...process.env, GIT_INDEX_FILE: path.join(run.directory, "project.index"), GIT_OBJECT_DIRECTORY: path.join(run.workspace, ".git", "objects"), GIT_ALTERNATE_OBJECT_DIRECTORIES: objects };
+export async function projectTree(run) {
+  const shared = await git(run.source, ["rev-parse", "--path-format=absolute", "--git-path", "objects"]);
+  const env = { ...process.env, GIT_INDEX_FILE: path.join(run.directory, "project.index"), GIT_OBJECT_DIRECTORY: run.objects ?? path.join(run.workspace, ".git", "objects"), GIT_ALTERNATE_OBJECT_DIRECTORIES: shared };
   const home = path.relative(run.source, run.home);
   const outside = home.startsWith("..") || path.isAbsolute(home) ? [] : [`:(exclude,literal)${home}`];
   await git(run.source, ["read-tree", "-i", "-m", "HEAD"], true, { env });
