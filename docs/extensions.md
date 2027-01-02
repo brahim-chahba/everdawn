@@ -1,6 +1,6 @@
 # Extensions
 
-[README](../README.md) · [Commands](commands.md) · [Configuration](configuration.md) · [Hive](hive.md) · [How it works](how-it-works.md) · [Threat model](threat-model.md) · [Extensions](extensions.md) · [Evaluation](evaluation.md)
+[README](../README.md) · [Commands](commands.md) · [Packages and permissions](packages.md) · [Configuration](configuration.md) · [Hive](hive.md) · [How it works](how-it-works.md) · [Threat model](threat-model.md) · [Extensions](extensions.md) · [Evaluation](evaluation.md)
 
 An extension adds a skill, hooks or MCP servers to a run. It is untrusted: it can only *narrow* what the run allows, and its code runs only in the sandbox.
 

@@ -11,8 +11,14 @@ const exists = (file) => access(file).then(() => true, () => false);
 export async function detectTests(directory) {
   try {
     const { scripts } = JSON.parse(await readFile(path.join(directory, "package.json"), "utf8"));
-    return scripts?.test && !/no test specified/.test(scripts.test) ? ["npm", "test"] : undefined;
-  } catch { return undefined; }
+    if (scripts?.test && !/no test specified/.test(scripts.test)) return ["npm", "test"];
+  } catch { /* not a Node.js project */ }
+  const has = (...name) => access(path.join(directory, ...name)).then(() => true, () => false);
+  if (await has("go.mod")) return ["go", "test", "./..."];
+  if (await has("Cargo.toml")) return ["cargo", "test"];
+  const python = await readFile(path.join(directory, "pyproject.toml"), "utf8").catch(() => "");
+  if (/^\[tool\.pytest/m.test(python) || await has("pytest.ini") || await has("conftest.py") || await has("tests", "conftest.py")) return ["python3", "-m", "pytest"]; // the sandbox activates .venv
+  return undefined;
 }
 
 // Everdawn's own copy of a repository on GitHub: downloaded once, brought up to date later.

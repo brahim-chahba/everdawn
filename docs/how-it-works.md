@@ -1,6 +1,6 @@
 # How it works
 
-[README](../README.md) · [Commands](commands.md) · [Configuration](configuration.md) · [Hive](hive.md) · [How it works](how-it-works.md) · [Threat model](threat-model.md) · [Extensions](extensions.md) · [Evaluation](evaluation.md)
+[README](../README.md) · [Commands](commands.md) · [Packages and permissions](packages.md) · [Configuration](configuration.md) · [Hive](hive.md) · [How it works](how-it-works.md) · [Threat model](threat-model.md) · [Extensions](extensions.md) · [Evaluation](evaluation.md)
 
 ## Security layers
 
@@ -14,13 +14,7 @@
 
 ## Installed packages
 
-Commands in the sandbox use the packages you have installed: `node_modules` (also in the folders of a monorepo, and from pnpm), `vendor`, Python environments such as `.venv`, and a Node or Python from a version manager. Install them as usual, in your project's folder.
-
-- **Your files stay as they are.** What a command writes into these folders lands in memory and is gone afterwards.
-- **No internet.** The agents cannot download anything. If a package is missing, they name it; install it and ask again.
-- **Servers can be tested.** The sandbox has a `localhost` of its own, which reaches neither your computer nor the internet.
-
-Checked with Express, React with Vite and Vitest, Jest with TypeScript, Next.js, SQLite and sharp, npm workspaces, pnpm, and FastAPI with NumPy. Not supported yet: Yarn Plug'n'Play, the package caches of Go and Rust, and tests that start a browser or a database outside the project. On Linux before 5.11 packages can only be read, which stops Vite.
+The sandbox shows the packages you have installed for JavaScript, Python, Go and Rust, read-only, and `/install` adds new ones after a check. All about it: [packages and permissions](packages.md).
 
 ## Self-correction
 

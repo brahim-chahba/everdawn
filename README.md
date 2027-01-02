@@ -25,6 +25,7 @@ Everdawn stands between the AI and your computer. The AI *proposes* each action;
 
 - **Control it.** A policy gate checks every action. Commands run in a sandbox without network, your home folder or your keys.
 - **Check it.** Your tests and agents with fresh context judge the work, never the one who wrote it.
+- **Decide once.** You say what may happen without a question. Fixed rules apply it, not another AI.
 - **Prove it.** Every action goes into a hash-chained log. Change one word and the chain breaks.
 - **Choose your AI.** The same rules for Claude, Codex, Groq, any OpenAI-compatible service or a local model. You can switch in the middle of a task.
 
@@ -63,7 +64,9 @@ everdawn
 › /branch          keep it on a new branch
 ```
 
-Agents work on a private copy. Your project changes only when you say `/apply`, `/branch` or `/pr`.
+Agents work on a private copy. Your project changes only when you say `/apply`, `/branch` or `/pr`, or when you allowed it with `/auto apply on`.
+
+New here? `/help start` shows the first change step by step, `/help` lists everything, and `/help install` explains one command.
 
 <details>
 <summary><b>The doctor says "user namespaces blocked"</b></summary>
@@ -84,11 +87,13 @@ Agents work on a private copy. Your project changes only when you say `/apply`, 
 | Solve an issue | `/issue 12`, then `/branch` or `/pr` |
 | Use another AI | `/model codex`, and `/login` if needed |
 | Let a second AI check the work | `/critic codex` |
+| Add a package, checked first | `/install zod` |
+| Stop answering the same questions | `/auto` |
 | Work with other people on one project | `/hive` |
 | Watch the agents in the browser | `/watch` |
-| Throw everything away | `/undo` |
+| Take everything back, also applied changes | `/undo` |
 
-Type `/` to see all commands. From a script, use one line: `everdawn issue 12 --parallel 3 --pr`.
+Type `/help` to see all commands. From a script, use one line: `everdawn issue 12 --parallel 3 --pr`.
 
 **Choose how many agents work** with `/mode`:
 
@@ -100,6 +105,23 @@ Type `/` to see all commands. From a script, use one line: `everdawn issue 12 --
 | `parallel` | up to 3 writers at once, then merged and checked | large tasks; uses the most tokens |
 
 **Let another AI check the work** with `/critic codex` (or `--critic codex` in a script). It gets the task and the changed project, runs the code and sends mistakes back; `/critic off` ends it.
+
+### Packages
+
+The agents use what your project has installed: npm, pnpm, Python, Go and Rust. Your own files stay as they are, and your keys stay hidden.
+
+If something is missing, type `/install`, or let the AI ask:
+
+```text
+  ? The AI wants to install zod@4.6.7, 422,571,498 downloads a week
+    y yes   a always, when a package has no concern   n no  ›
+```
+
+Everdawn refuses malicious packages and names that an AI invented, and it points out new, rarely used and vulnerable ones, also among those that come along. No program of a package runs while it is installed.
+
+### Permissions
+
+`/auto install on` and `/auto apply on` remove the questions for clear cases in one project: packages without any concern, and work that passed its checks. Pull requests, deleted files, files that start by themselves and everything unclear still ask. No text in a project can change these rules. More: [packages and permissions](docs/packages.md).
 
 ### Hive: work together
 
@@ -152,6 +174,8 @@ More detail: [how it works](docs/how-it-works.md).
 | Send data out | No network for agents, not even DNS |
 | Take over the computer | No privileges, read-only system files and git settings |
 | Overload it | Limits on time, memory, processes and disk |
+| Bring in a malicious or invented package | Checked against public data before any command sees it; its install programs never run |
+| Give itself permissions | The rules are stored outside the project and the sandbox |
 | Hide the traces | The log is outside the sandbox and chained |
 | Get wrong work accepted | Your own test command, then agents with fresh context |
 
@@ -186,6 +210,8 @@ Measure it yourself: [evaluation](docs/evaluation.md).
 | Page | Read it for |
 |---|---|
 | [Commands](docs/commands.md) | every command, in the terminal and for scripts |
+| [Packages and permissions](docs/packages.md) | what `/install` checks, and what `/auto` allows |
+| [Hive](docs/hive.md) | working on one project with several people |
 | [Configuration](docs/configuration.md) | logins, providers, models, limits, memory, routing |
 | [How it works](docs/how-it-works.md) | security layers, checks, teams, pull requests, extensions |
 | [Evaluation](docs/evaluation.md) | measuring agents, and comparing two reports |
@@ -199,10 +225,10 @@ Measure it yourself: [evaluation](docs/evaluation.md).
 They are more mature, and you can use both *inside* Everdawn. Everdawn adds one strict set of rules for every model, a check by a fresh agent, and a record that shows tampering.
 
 **Can it change my files without asking?**
-No. Agents work on a copy until you say `/apply`, `/branch` or `/pr`. It never merges a pull request.
+Only if you allow it. Agents work on a copy until you say `/apply`, `/branch` or `/pr`. With `/auto apply on`, work that passed its checks goes into your files, and `/undo` takes it out. It never merges a pull request.
 
 **Can an agent use the internet?**
-No. A person can allow the network for one single command, never for an agent working alone.
+No. It can ask for a package, which Everdawn checks and installs. Apart from that, a person can allow the network for one single command, never for an agent working alone.
 
 **Does it work on macOS or Windows?**
 On Windows, use WSL2. macOS is not supported yet, because the sandbox needs Linux.

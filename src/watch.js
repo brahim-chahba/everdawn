@@ -11,7 +11,7 @@ import { git, homeDirectory, loadRun } from "./workspace.js";
 
 const clip = (text, max = 240) => (text.length > max ? `${text.slice(0, max)}…` : text);
 const oneLine = (text) => clip(String(text ?? "").replace(/\s+/g, " ").trim());
-const VERBS = { list: "Lists files", search: "Searches for", read: "Reads", write: "Writes", patch: "Edits", exec: "Runs", test: "Runs", diff: "Looks at its changes", history: "Reads the history", mcp: "Uses extension" };
+const VERBS = { list: "Lists files", search: "Searches for", read: "Reads", write: "Writes", patch: "Edits", exec: "Runs", test: "Runs", diff: "Looks at its changes", install: "Asks for", history: "Reads the history", mcp: "Uses extension" };
 // Written by Everdawn itself, not by an agent.
 const HARNESS = new Set(["run.started", "verification.completed", "planning.failed", "provider.switch", "run.stopped", "part.started", "part.merged", "part.conflict", "part.failed", "run.delivered"]);
 // Not a refusal by the policy, but the same guard: a path that leaves the workspace.
@@ -19,7 +19,7 @@ const ESCAPE = /^(Path escapes workspace|Path must be relative|Path targets git 
 const terminal = (event) => ["run.completed", "run.stopped"].includes(event.type);
 
 function action({ tool, args = {} }) {
-  const target = tool === "diff" ? "" : args.query ?? args.path ?? args.paths?.join(", ") ?? (Array.isArray(args.command) ? args.command.join(" ") : undefined) ?? args.server ?? "";
+  const target = tool === "diff" ? "" : args.query ?? args.path ?? args.paths?.join(", ") ?? args.packages?.join(", ") ?? (Array.isArray(args.command) ? args.command.join(" ") : undefined) ?? args.server ?? "";
   return oneLine(`${VERBS[tool] ?? tool} ${target === "." ? "" : target}`);
 }
 
@@ -52,6 +52,9 @@ export function sentence({ type, data }) {
     case "part.merged": return ["accept", `Part ${data.part} merged: ${data.files.length ? oneLine(data.files.join(", ")) : "no files changed"}`];
     case "part.conflict": return ["warn", `Part ${data.part} collides in ${oneLine(data.files.join(", "))}: written again on the merged work`];
     case "part.failed": return ["warn", `Part ${data.part} not finished: ${oneLine(data.error)}`];
+    case "install.decided": return data.allowed ? null : ["refused", `Not installed: ${oneLine(data.reason)}`];
+    case "packages.installed": return ["accept", `Installed ${oneLine(data.packages.join(", ") || "what the project lists")}, allowed by ${data.by === "rule" ? "your rule" : "you"}`];
+    case "changes.applied": return data.commit ? ["accept", `Applied to the project by ${data.by === "rule" ? "your rule" : "you"}`] : ["switch", "Taken out of the project again"];
     case "run.delivered": return ["accept", data.url ? `Pull request: ${data.url}` : `Branch ready: ${data.branch}`];
     case "planning.failed": return ["warn", `No plan: ${oneLine(data.error)}`];
     case "provider.call.failed": return ["warn", `Model call failed: ${oneLine(data.error)}`];

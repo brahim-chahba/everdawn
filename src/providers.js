@@ -26,6 +26,7 @@ const ARG_SHAPES = [
   shape({ command: { type: "array", items: text }, network: optional("boolean") }), // exec, test
   shape({ reason: text }), // checkpoint
   shape({ text }), // remember
+  shape({ packages: { type: "array", items: text }, folder: optional("string"), dev: optional("boolean"), manager: optional("string") }), // install
   // Strict schemas forbid free-form objects, so MCP arguments travel as a JSON string.
   shape({ server: text, method: text, tool: optional("string"), arguments: optional("string") }), // mcp
 ];
@@ -35,7 +36,7 @@ const DECISION_SCHEMA = {
   properties: {
     kind: { type: "string", enum: ["tool", "plan", "final"] },
     id: { type: ["string", "null"] },
-    tool: { type: ["string", "null"], enum: ["list", "search", "read", "patch", "write", "move", "remove", "exec", "test", "diff", "checkpoint", "remember", "mcp", null] },
+    tool: { type: ["string", "null"], enum: ["list", "search", "read", "patch", "write", "move", "remove", "exec", "test", "diff", "checkpoint", "remember", "install", "mcp", null] },
     args: { anyOf: [...ARG_SHAPES, { type: "null" }] },
     steps: {
       type: ["array", "null"],

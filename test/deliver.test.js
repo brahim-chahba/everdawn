@@ -163,7 +163,7 @@ test("the critic is chosen, kept for the next session and removed at the prompt"
 
 test("the prompt suggests commands and their values", () => {
   const lines = (typed) => suggest(typed).map(({ line }) => line);
-  assert.ok(lines("/").includes("/help"));
+  assert.ok(lines("/").includes("/help "));
   assert.deepEqual(lines("/mo"), ["/mode ", "/model "]);
   assert.deepEqual(lines("/mode p"), ["/mode parallel"]);
   assert.deepEqual(lines("/demo e"), ["/demo escape"]);

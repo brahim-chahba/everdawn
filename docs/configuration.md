@@ -1,6 +1,6 @@
 # Configuration
 
-[README](../README.md) · [Commands](commands.md) · [Configuration](configuration.md) · [Hive](hive.md) · [How it works](how-it-works.md) · [Threat model](threat-model.md) · [Extensions](extensions.md) · [Evaluation](evaluation.md)
+[README](../README.md) · [Commands](commands.md) · [Packages and permissions](packages.md) · [Configuration](configuration.md) · [Hive](hive.md) · [How it works](how-it-works.md) · [Threat model](threat-model.md) · [Extensions](extensions.md) · [Evaluation](evaluation.md)
 
 Put settings in your environment, or in the file `~/.everdawn/.env`; [`.env.example`](../.env.example) shows the names. In a clone the file is `.env` in the clone itself. Git ignores it; never commit keys.
 

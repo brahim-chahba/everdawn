@@ -68,6 +68,7 @@ network=$network cpu=$cpu direct=$direct fsize=$fsize unshare --user --map-root-
   # folder of the owner never changes. Where the system has no such layers, the packages can only be read.
   mount -t tmpfs -o "size=${quota_mb}m,mode=755" tmpfs "$layers"
   : > "$layers/keep"
+  activated=""
   mkdir "$layers/none"
   number=0
   printf "%s\n" "${EVERDAWN_SANDBOX_LAYERS:-}" > "$layers/list"
@@ -102,6 +103,8 @@ network=$network cpu=$cpu direct=$direct fsize=$fsize unshare --user --map-root-
       mount --bind "$from" "$target"
       mount -o remount,bind,ro "$target"
     fi
+    # Like an activated environment. Only here, where it is surely not a folder that an agent made.
+    [ "$(dirname "$at")" != /workspace ] || [ ! -f "$target/pyvenv.cfg" ] || activated=$at/bin:
     case $at in /workspace/*) printf "%s\n" "${at#/workspace}" | sed "s/[][\\*?]/\\\\&/g" >> "$layers/keep" ;; esac
   done < "$layers/list"
   # Where an installation of Go or Rust packages puts them: the folder, and its place.
@@ -139,7 +142,7 @@ network=$network cpu=$cpu direct=$direct fsize=$fsize unshare --user --map-root-
     ip link set lo up 2>/dev/null || perl -e "\$lo = pack(q(a16sx22), q(lo), 1); socket(S, 2, 2, 0) && ioctl(S, 0x8914, \$lo) or die qq(\$!)" || echo "sandbox: localhost could not be switched on, so tests of servers will fail; installing iproute2 helps" >&2
   fi
   set -f # the settings in EVERDAWN_SANDBOX_ENV are words, not file patterns
-  path=${EVERDAWN_SANDBOX_PATH:+$EVERDAWN_SANDBOX_PATH:}/usr/local/bin:/usr/bin:/bin
+  path=$activated${EVERDAWN_SANDBOX_PATH:+$EVERDAWN_SANDBOX_PATH:}/usr/local/bin:/usr/bin:/bin
   [ ! -e /bin ] || ln -s usr/bin "$root/bin"
   [ ! -e /lib ] || ln -s usr/lib "$root/lib"
   [ ! -e /lib64 ] || ln -s usr/lib64 "$root/lib64"

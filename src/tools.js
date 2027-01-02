@@ -187,8 +187,8 @@ export class ToolRunner {
   async install(args) {
     if (!this.context.install) throw new Error("Nobody is here to allow an installation. Name the package in your summary, so that the owner can install it");
     const packages = args.packages ?? [];
-    if (!Array.isArray(packages) || packages.length > 20 || packages.some((name) => typeof name !== "string") || (args.folder !== undefined && typeof args.folder !== "string")) throw new Error('install args are {"packages":["zod"],"folder":".","dev":false}');
-    return this.context.install({ packages, folder: args.folder, dev: args.dev === true, manager: args.manager });
+    if (!Array.isArray(packages) || packages.length > 20 || packages.some((name) => typeof name !== "string") || (args.folder != null && typeof args.folder !== "string")) throw new Error('install args are {"packages":["zod"],"folder":".","dev":false}');
+    return this.context.install({ packages, folder: args.folder ?? undefined, dev: args.dev === true, manager: args.manager ?? undefined });
   }
 
   async exec(args, { seconds = 120 } = {}) {
@@ -199,7 +199,7 @@ export class ToolRunner {
       stdio: ["pipe", "pipe", "pipe", "pipe"], maxOutput: 1024 * 1024, env: { EVERDAWN_SANDBOX_TIMEOUT_S: String(seconds), ...process.env, ...await installedFor(this.run.source, this.run.packages) },
     });
     const stopReason = result.status.trim() || "sandbox-error";
-    const hint = result.code !== 0 && packageHint(`${result.stdout}\n${result.stderr}`);
+    const hint = result.code !== 0 && packageHint(`${result.stdout}\n${result.stderr}`, Boolean(this.context?.install));
     return { code: result.code, signal: result.signal, stopReason, stdout: cutMiddle(result.stdout, MAX_OUTPUT), stderr: cutMiddle(result.stderr, MAX_OUTPUT), network, ...(hint ? { hint } : {}) };
   }
 

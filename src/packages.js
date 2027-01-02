@@ -36,14 +36,14 @@ export async function packagesMissing(source) {
 }
 
 // Explains the most common reason why a command fails here and not on the owner's computer.
-export function packageHint(output) {
+export function packageHint(output, canAsk = false) {
   const names = new Set();
   for (const [, a, b, c] of output.matchAll(/(?:Cannot find (?:package|module)|Failed to resolve import|Could not resolve) ['"]([^'"\n]+)['"]|No module named '?([\w.]+)|sh: (?:\d+: )?([\w.-]+): (?:command )?not found/g)) {
     const name = a ?? b?.split(".")[0] ?? c;
     if (/^(@[\w.-]+\/)?[\w.-]+(\/|$)/.test(name) && !/^\.|^node:/.test(name)) names.add(name.startsWith("@") ? name.split("/").slice(0, 2).join("/") : name.split("/")[0]);
   }
   if (!names.size) return undefined;
-  return `Not installed for this project: ${[...names].slice(0, 8).join(", ")}. Nothing can be installed here, because commands have no internet. Unless this is a file of the project itself, the owner has to install it in the project's folder: name it in the summary.`;
+  return `Not installed for this project: ${[...names].slice(0, 8).join(", ")}. Commands have no internet, so they cannot install it. Unless this is a file of the project itself, ${canAsk ? "ask for it with the install tool" : "the owner has to install it in the project's folder: name it in the summary"}.`;
 }
 
 // Folders installed for one run replace the owner's, until the owner installs something: then theirs is newer.

@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { withLock } from "./lock.js";
 import { changedAt, installedFor } from "./packages.js";
+import { permissionsOf, savePermissions } from "./permissions.js";
 import { execute, git } from "./workspace.js";
 
 // Installs packages for one run. The command is always Everdawn's own, never the AI's. It runs in the sandbox, in a folder
@@ -14,10 +15,11 @@ const DAY = 24 * 3600_000;
 export const RULES = { packageDays: 90, versionDays: 7, downloads: 10_000 }; // what may be installed without a question
 const LISTS = /^(package(-lock)?\.json|npm-shrinkwrap\.json|go\.(mod|sum|work|work\.sum)|Cargo\.(toml|lock)|requirements[\w.-]*\.txt|pyproject\.toml)$/;
 export const isList = (file) => LISTS.test(path.basename(file));
-export const digest = (data) => createHash("sha256").update(data).digest("hex");
+// The name git gives to this content.
+const blob = (data) => createHash("sha1").update(`blob ${data.length}\0`).update(data).digest("hex");
 const exists = (file) => access(file).then(() => true, () => false);
 
-const NAMES = { npm: /^(@[a-z\d~-][a-z\d._~-]*\/)?[a-z\d~-][a-z\d._~-]*$/i, pip: /^[a-z\d]([a-z\d._-]*[a-z\d])?$/i, go: /^[a-z\d-]+(\.[a-z\d-]+)+(\/[\w.~-]+)*$/i, cargo: /^[a-z][\w-]*$/i };
+const NAMES = { npm: /^(@[a-z\d~][a-z\d._~-]*\/)?[a-z\d~][a-z\d._~-]*$/i, pip: /^[a-z\d]([a-z\d._-]*[a-z\d])?$/i, go: /^[a-z\d][a-z\d-]*(\.[a-z\d-]+)+(\/[\w.~-]+)*$/i, cargo: /^[a-z][\w-]*$/i };
 const ECOSYSTEMS = { npm: "npm", pip: "PyPI", go: "Go", cargo: "crates.io" };
 
 async function json(url, options = {}) {
@@ -72,7 +74,7 @@ export async function reviewPackage(manager, text, { now = Date.now(), lookup = 
   const asked = parsePackage(manager, text);
   const info = await lookup(asked.name);
   if (!info || !info.versions.length) return { ...asked, blocked: `there is no package called ${asked.name}`, concerns: [] };
-  const age = (time) => (now - Date.parse(time)) / DAY;
+  const age = (time) => (now - new Date(time ?? NaN)) / DAY; // a date as text or as a number
   const old = info.versions.filter((one) => plain(one.version) && age(one.time) >= RULES.versionDays);
   const latest = info.versions.find((one) => one.version === info.latest);
   // Attacks with stolen accounts are mostly found within days, so a fresh version is only taken when it is asked for.
@@ -92,7 +94,27 @@ export async function reviewPackage(manager, text, { now = Date.now(), lookup = 
   const problems = await advisories(manager, [{ name: asked.name, version: chosen.version }]);
   const blocked = problems.find((problem) => problem.malicious);
   concerns.push(...problems.filter((problem) => !problem.malicious).map(({ text: words }) => words));
-  return { name: asked.name, version: chosen.version, downloads: info.downloads, concerns, ...(blocked ? { blocked: blocked.text } : {}) };
+  return { name: asked.name, version: chosen.version, downloads: info.downloads, fresh: !(age(chosen.time) >= RULES.versionDays), concerns, ...(blocked ? { blocked: blocked.text } : {}) };
+}
+
+// When exactly these versions were published, for what came along with a package. npm gets a latest date itself, and Go
+// takes the oldest version that fits, never a fresh one.
+const PUBLISHED = {
+  pip: async ({ name, version }) => (await json(`https://pypi.org/pypi/${name}/${version}/json`))?.urls?.[0]?.upload_time_iso_8601,
+  async cargo({ name, version }) {
+    const low = name.toLowerCase();
+    const folder = low.length < 4 ? `${low.length}${low.length === 3 ? `/${low[0]}` : ""}` : `${low.slice(0, 2)}/${low.slice(2, 4)}`;
+    const response = await fetch(`https://index.crates.io/${folder}/${low}`, { headers: { "user-agent": "everdawn" }, signal: AbortSignal.timeout(20_000) });
+    return response.ok ? (await response.text()).split("\n").filter(Boolean).map((line) => JSON.parse(line)).find((one) => one.vers === version)?.pubtime : undefined;
+  },
+};
+export async function freshOnes(manager, packages, { now = Date.now(), published = PUBLISHED[manager] } = {}) {
+  const fresh = [];
+  if (published) for (let start = 0; start < packages.length; start += 10) await Promise.all(packages.slice(start, start + 10).map(async (one) => {
+    const time = Date.parse(await published(one));
+    if (!(now - time >= RULES.versionDays * DAY)) fresh.push(`${one.name} ${one.version} came along and is ${Number.isFinite(time) ? `only ${Math.floor((now - time) / DAY)} days old` : "of unknown age"}`);
+  }));
+  return fresh;
 }
 
 // Asks the public database osv.dev about exact versions. Only names and versions are sent.
@@ -119,45 +141,48 @@ export async function knownProblems(manager, packages, request = json) {
 
 // ---- The package managers
 
+// all(read): every package with its exact version, from the files that `read` can open.
+// declared(text): the names that somebody wrote into the list, also behind an alias or a replacement.
+const REQUIREMENT = /^([a-z\d][\w.-]*)\s*(\[[\w\s,.-]*\])?\s*((===?|[<>~!]=|[<>])\s*[\w.*+!-]+\s*,?\s*)*(;[^#]*)?$/i;
+const requirementLines = (text) => text.split("\n").map((line) => line.replace(/(^|\s)#.*/, "").trim()).filter(Boolean);
+const lockOf = (text) => Object.entries(JSON.parse(text || "{}").packages ?? {}).filter(([at, one]) => at.includes("node_modules/") && !one.link && one.version)
+  .map(([at, one]) => ({ name: one.name ?? at.split("node_modules/").at(-1), version: one.version, from: one.resolved }));
 const MANAGERS = {
   npm: {
     list: "package.json",
     async refuse(folder) { for (const [file, name] of [["pnpm-lock.yaml", "pnpm"], ["yarn.lock", "yarn"], ["bun.lock", "bun"]]) if (await exists(path.join(folder, file))) return `${name} add`; },
-    commands: (packages, { dev, locked }) => [["npm", packages.length || !locked ? "install" : "ci", ...packages.map(({ name, version }) => `${name}@${version}`), ...(dev ? ["--save-dev"] : []), "--ignore-scripts", "--no-audit", "--no-fund", "--registry=https://registry.npmjs.org/"]],
-    async all(folder) {
-      const lock = JSON.parse(await readFile(path.join(folder, "package-lock.json"), "utf8").catch(() => "{}"));
-      return Object.entries(lock.packages ?? {}).filter(([at, one]) => at.includes("node_modules/") && !one.link && one.version).map(([at, one]) => ({ name: one.name ?? at.split("node_modules/").at(-1), version: one.version, from: one.resolved }));
-    },
-    from: "https://registry.npmjs.org/",
-    declared(text) { const lists = JSON.parse(text); return Object.keys({ ...lists.dependencies, ...lists.devDependencies, ...lists.optionalDependencies, ...lists.peerDependencies }); },
+    commands: (packages, { dev, locked, until }) => [["npm", packages.length || !locked ? "install" : "ci", ...packages.map(({ name, version }) => `${name}@${version}`), ...(dev ? ["--save-dev"] : []), "--ignore-scripts", ...(until ? [`--before=${until}`] : []), "--no-audit", "--no-fund", "--registry=https://registry.npmjs.org/"]],
+    async all(read) { return [...lockOf(await read("package-lock.json")), ...lockOf(await read("node_modules/.package-lock.json"))]; },
+    genuine: ({ name, from }) => from.startsWith(`https://registry.npmjs.org/${name}/-/`),
+    declared(text) { const lists = JSON.parse(text); return [...Object.keys({ ...lists.dependencies, ...lists.devDependencies, ...lists.optionalDependencies, ...lists.peerDependencies }), ...[...text.matchAll(/"npm:(@?[^@"]+)/g)].map(([, name]) => name)]; },
   },
   pip: {
     list: "requirements.txt",
     async refuse(folder) { for (const [file, command] of [["uv.lock", "uv add"], ["poetry.lock", "poetry add"]]) if (await exists(path.join(folder, file))) return command; },
-    commands: (packages) => [["sh", "-c", 'test -x .venv/bin/python || python3 -m venv .venv\nif .venv/bin/python -m pip --version >/dev/null 2>&1; then set -- .venv/bin/python -m pip "$@"; else set -- python3 -m pip --python .venv/bin/python "$@"; fi\nexec "$@"', "sh", "--isolated", "install", "--only-binary=:all:", "--no-input", "--disable-pip-version-check", "--index-url=https://pypi.org/simple", ...packages.map(({ name, version }) => `${name}==${version}`)]],
-    async all(folder) {
-      const [lib] = await readdir(path.join(folder, ".venv", "lib")).catch(() => []);
+    commands: (packages) => [["sh", "-c", 'test -x .venv/bin/python || python3 -m venv .venv\nif .venv/bin/python -m pip --version >/dev/null 2>&1; then set -- .venv/bin/python -m pip "$@"; else set -- python3 -m pip --python .venv/bin/python "$@"; fi\nexec "$@"', "sh", "--isolated", "install", "--only-binary=:all:", "--no-input", "--disable-pip-version-check", "--index-url=https://pypi.org/simple", ...(packages.length ? packages.map(({ name, version }) => `${name}==${version}`) : ["-r", "requirements.txt"])]],
+    async all(read, folder) {
+      const [lib] = folder ? await readdir(path.join(folder, ".venv", "lib")).catch(() => []) : [];
       const entries = lib ? await readdir(path.join(folder, ".venv", "lib", lib, "site-packages")).catch(() => []) : [];
-      return entries.flatMap((entry) => { const [, name, version] = /^(.+)-([^-]+)\.dist-info$/.exec(entry) ?? []; return name && !["pip", "setuptools", "wheel"].includes(name) ? [{ name: name.replaceAll("_", "-"), version }] : []; });
+      return entries.flatMap((entry) => { const [, name, version] = /^(.+)-([^-]+)\.dist-info$/.exec(entry) ?? []; return name && !["pip", "setuptools", "wheel"].includes(name) ? [{ name: normal(name), version }] : []; });
     },
+    declared: (text) => requirementLines(text).map((line) => normal(REQUIREMENT.exec(line)?.[1] ?? line)),
   },
   go: {
     list: "go.mod",
-    declared: (text) => [...text.matchAll(/^(?:require)?\s+([\w.-]+\.[\w./~-]+)\s+v\S+\s*$/gm)].map(([, name]) => name),
     commands: (packages) => [...(packages.length ? [["go", "get", ...packages.map(({ name, version }) => `${name}@${version}`)]] : []), ["go", "mod", "download", "all"]],
-    async all(folder) { return (await readFile(path.join(folder, "go.sum"), "utf8").catch(() => "")).split("\n").flatMap((line) => { const [name, version] = line.split(" "); return version && !version.endsWith("/go.mod") ? [{ name, version }] : []; }); },
+    async all(read) { return (await read("go.sum")).split("\n").flatMap((line) => { const [name, version] = line.split(" "); return version && !version.endsWith("/go.mod") ? [{ name, version }] : []; }); },
+    declared: (text) => [...text.matchAll(/(?:^|=>)[^\S\n]*(?:require[^\S\n]+)?([\w-]+\.[\w./~-]+)[^\S\n]+v\d/gm)].map(([, name]) => name),
   },
   cargo: {
     list: "Cargo.toml",
-    declared: (text) => text.split(/^\[/m).filter((part) => /^[^\]\n]*dependencies/.test(part)).flatMap((part) => [/^[^\]\n]*dependencies\.([\w-]+)\]/.exec(part)?.[1], ...[...part.matchAll(/^([\w-]+)\s*=/gm)].map(([, name]) => name)].filter(Boolean)),
     commands: (packages, { dev }) => [...(packages.length ? [["cargo", "add", ...(dev ? ["--dev"] : []), ...packages.map(({ name, version }) => `${name}@${version}`)]] : []), ["cargo", "fetch"]],
-    async all(folder, root) {
-      const text = await readFile(path.join(folder, "Cargo.lock"), "utf8").catch(() => readFile(path.join(root, "Cargo.lock"), "utf8").catch(() => ""));
-      return text.split("[[package]]").slice(1).flatMap((block) => { const value = (key) => new RegExp(`^${key} = "([^"]*)"`, "m").exec(block)?.[1]; return value("source") ? [{ name: value("name"), version: value("version"), from: value("source") }] : []; });
-    },
-    from: "registry+https://github.com/rust-lang/crates.io-index",
+    async all(read) { return (await read("Cargo.lock")).split("[[package]]").slice(1).flatMap((block) => { const value = (key) => new RegExp(`^${key} = "([^"]*)"`, "m").exec(block)?.[1]; return value("source") ? [{ name: value("name"), version: value("version"), from: value("source") }] : []; }); },
+    genuine: ({ from }) => from === "registry+https://github.com/rust-lang/crates.io-index",
+    declared: (text) => [...text.split(/^\s*\[/m).filter((part) => /^[^\]\n]*dependencies/.test(part)).flatMap((part) => [/^[^\]\n]*dependencies\.["']?([\w-]+)/.exec(part)?.[1], ...[...part.matchAll(/^\s*["']?([\w-]+)["']?(?:\.[\w.-]+)?\s*=/gm)].map(([, name]) => name)].filter(Boolean)), ...[...text.matchAll(/\bpackage\s*=\s*["']([\w-]+)/g)].map(([, name]) => name)],
   },
 };
+export const declaredIn = (manager, text) => MANAGERS[manager].declared(text);
+const normal = (name) => name.toLowerCase().replace(/[._-]+/g, "-");
 
 export async function managerOf(workspace, folder = ".", wanted) {
   const at = path.join(workspace, folder);
@@ -204,9 +229,9 @@ export async function installPackages(run, { manager, folder = ".", dev = false,
   const other = await tool.refuse?.(path.join(run.source, at)) ?? await tool.refuse?.(path.join(run.workspace, at));
   if (other) throw new Error(`This project uses ${other.split(" ")[0]}, which Everdawn cannot run safely yet. The owner can type in ${path.join(run.source, at)}: ${other} ${packages.map(({ name }) => name).join(" ")}`);
   if (!packages.length && manager === "pip") {
-    const lines = (await readFile(path.join(run.workspace, at, "requirements.txt"), "utf8").catch(() => { throw new Error("There is no requirements.txt to install from"); })).split("\n").map((line) => line.replace(/(^|\s)#.*/, "").trim()).filter(Boolean);
-    packages = [];
-    for (const line of lines) { const review = await reviewPackage("pip", line); if (review.blocked) throw new Error(review.blocked); packages.push(review); }
+    const text = await readFile(path.join(run.workspace, at, "requirements.txt"), "utf8").catch(() => { throw new Error("There is no requirements.txt to install from"); });
+    const strange = requirementLines(text).find((line) => !REQUIREMENT.test(line)); // an option, an address or another file
+    if (strange) throw new Error(`Everdawn installs only names and versions from requirements.txt, not "${strange.slice(0, 80)}"`);
   }
   return withLock(path.join(run.directory, "install.lock"), async () => {
     const staging = await mkdtemp(path.join(run.directory, "install-"));
@@ -227,7 +252,14 @@ export async function installPackages(run, { manager, folder = ".", dev = false,
         await cp(from, path.join(workspace, name), { recursive: true, verbatimSymlinks: true });
         copies.push(name);
       }
-      const present = await tool.all(here, workspace);
+      // What was there before comes from the owner's commit, the folders agents cannot write to, and earlier installations.
+      // The lists in the agents' copy do not count: an agent could write a package into them and call it old.
+      const earlier = await readFile(path.join(run.packages, "state.json"), "utf8").then((text) => JSON.parse(text).added.filter((one) => one.manager === manager), () => []);
+      const committed = async (name) => await git(run.source, ["show", `${run.baseHead}:${name.split(path.sep).join("/")}`], false);
+      const places = [...new Set([at, "."])];
+      const reader = (read) => async (name) => { for (const place of places) { const text = await read(path.join(place, name)); if (text) return text; } return ""; };
+      const copied = (name) => readFile(path.join(workspace, name), "utf8").catch(() => "");
+      const present = [...earlier, ...await tool.all(reader((name) => (name.includes("node_modules") ? copied(name) : committed(name))), here)];
       const before = Object.assign(new Set(present.map(key)), { names: new Set(present.map(({ name }) => name)) });
       const shared = { go: "go", cargo: "cargo" }[manager];
       const extra = shared && path.join(staging, shared);
@@ -236,24 +268,44 @@ export async function installPackages(run, { manager, folder = ".", dev = false,
       const caches = (settings.EVERDAWN_SANDBOX_LAYERS ?? "").split("\n").filter((line, index) => index % 3 === 0);
       const cache = manager === "go" ? env.find((one) => one.startsWith("GOMODCACHE="))?.slice(11) : caches.find((one) => one.endsWith("/registry"));
       const locked = await exists(path.join(here, "package-lock.json"));
-      for (const command of tool.commands(packages, { dev, locked })) {
-        const result = await execute("sh", [sandboxScript, workspace, "allow", "sh", "-c", 'cd "$1" && shift && exec "$@"', "sh", at, ...command], {
-          stdio: ["pipe", "pipe", "pipe", "pipe"], maxOutput: 1024 * 1024, signal,
-          env: {
-            ...process.env, ...settings, EVERDAWN_SANDBOX_TIMEOUT_S: "600", EVERDAWN_SANDBOX_DIRECT: "1", EVERDAWN_SANDBOX_LAYERS: "",
-            ...(extra && cache ? { EVERDAWN_SANDBOX_STORE: `${extra}\n${cache}` } : {}),
-            EVERDAWN_SANDBOX_ENV: [...env.filter((one) => !/^(GOPROXY|CARGO_NET_OFFLINE)=/.test(one)), ...(manager === "go" ? ["GOPROXY=https://proxy.golang.org", "GOFLAGS=-mod=mod"] : [])].join(" "),
-          },
-        });
+      const start = (command) => execute("sh", [sandboxScript, workspace, "allow", "sh", "-c", 'cd "$1" && shift && exec "$@"', "sh", at, ...command], {
+        stdio: ["pipe", "pipe", "pipe", "pipe"], maxOutput: 1024 * 1024, signal,
+        env: {
+          ...process.env, ...settings, EVERDAWN_SANDBOX_TIMEOUT_S: "600", EVERDAWN_SANDBOX_DIRECT: "1", EVERDAWN_SANDBOX_LAYERS: "",
+          ...(extra && cache ? { EVERDAWN_SANDBOX_STORE: `${extra}\n${cache}` } : {}),
+          EVERDAWN_SANDBOX_ENV: [...env.filter((one) => !/^(GOPROXY|CARGO_NET_OFFLINE)=/.test(one)), ...(manager === "go" ? ["GOPROXY=https://proxy.golang.org", "GOFLAGS=-mod=mod"] : [])].join(" "),
+        },
+      });
+      // Nothing younger than the limit, unless the owner saw that the version itself is fresh.
+      const until = packages.some((one) => one.fresh) ? undefined : new Date(Date.now() - RULES.versionDays * DAY).toISOString();
+      const fresh = [];
+      for (const command of tool.commands(packages, { dev, locked, until })) {
+        let result = await start(command);
+        if (result.code !== 0 && manager === "npm" && until && /ETARGET|notarget/.test(result.stderr)) {
+          fresh.push(`a version younger than ${RULES.versionDays} days is needed: ${/No matching version found for (\S+)/.exec(result.stderr)?.[1]?.replace(/\.$/, "") ?? "see the lists"}`);
+          result = await start(tool.commands(packages, { dev, locked })[0]);
+        }
+        if (result.code !== 0 && /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|Connection refused|connection broken|no such host|dial tcp|Could not resolve host|name resolution/i.test(result.stderr)) throw new Error("The installation failed: the package registry could not be reached. Nothing has changed; try again");
         if (result.code !== 0) throw new Error(`The installation failed: ${`${result.stderr}\n${result.stdout}`.trim().split("\n").filter((line) => /err|cannot|not |fail|no matching/i.test(line)).slice(0, 6).join(" ").slice(0, 700) || result.stderr.slice(-400)}`);
       }
-      const added = (await tool.all(here, workspace)).filter((one) => !before.has(key(one)));
+      // Without the code, Go takes the new package for one that only another package needs.
+      if (manager === "go" && packages.length) {
+        const text = await readFile(path.join(here, "go.mod"), "utf8");
+        await writeFile(path.join(here, "go.mod"), text.split("\n").map((line) => (packages.some(({ name, version }) => line.includes(`${name} ${version} //`)) ? line.replace(/ \/\/ indirect$/, "") : line)).join("\n"));
+      }
+      // pip keeps no list itself.
+      const requirements = path.join(here, "requirements.txt");
+      if (manager === "pip" && packages.length && await exists(requirements)) {
+        const lines = (await readFile(requirements, "utf8")).split("\n").filter((line, index, all) => line || index < all.length - 1);
+        const rest = lines.filter((line) => !packages.some(({ name }) => normal(/^\s*([\w.-]*)/.exec(line)[1]) === normal(name)));
+        await writeFile(requirements, `${[...rest, ...packages.map(({ name, version }) => `${name}==${version}`)].join("\n")}\n`);
+      }
+      const added = [...new Map((await tool.all(reader(copied), here)).map((one) => [key(one), one])).values()].filter((one) => !before.has(key(one)));
       // Somebody can write a package into the list and then ask for another one: what the owner did not list is reviewed too.
-      const list = path.join(at, tool.list);
-      const declared = (text) => { try { return tool.declared?.(text) ?? []; } catch { return []; } };
-      const owners = new Set(declared(await git(run.source, ["show", `${run.baseHead}:${list.split(path.sep).join("/")}`], false)));
-      const asked = new Set(packages.map(({ name }) => name));
-      const sneaked = new Set(declared(await readFile(path.join(workspace, list), "utf8").catch(() => "")).filter((name) => !owners.has(name) && !asked.has(name) && !before.names.has(name)));
+      const names = async (read) => new Set((await Promise.all((await files(workspace)).filter((name) => path.basename(name) === tool.list).map(read))).flatMap((text) => { try { return tool.declared(text); } catch { return []; } }));
+      const owners = await names(committed);
+      const asked = new Set(packages.map(({ name }) => (manager === "pip" ? normal(name) : name)));
+      const sneaked = new Set([...await names(copied)].filter((name) => !owners.has(name) && !asked.has(name) && !before.names.has(name)));
       const reviews = [];
       for (const one of added.filter(({ name }) => sneaked.has(name))) reviews.push(await reviewPackage(manager, key(one)));
       const refused = reviews.find(({ blocked }) => blocked);
@@ -261,8 +313,9 @@ export async function installPackages(run, { manager, folder = ".", dev = false,
       const problems = await knownProblems(manager, added);
       const malicious = problems.find((problem) => problem.malicious);
       if (malicious) throw new Error(`Nothing was installed: ${malicious.text}`);
-      const known = new Set(packages.map(key)); // these were shown already
-      const concerns = [...reviews.flatMap(({ name, concerns: some }) => some.map((text) => `${name}: ${text}`)), ...problems.filter((problem) => !known.has(key(problem))).map(({ text }) => text), ...added.filter((one) => tool.from && one.from && !one.from.startsWith(tool.from)).map((one) => `${one.name} does not come from the public registry, but from ${one.from.slice(0, 120)}`)];
+      const known = new Set(packages.map((one) => key(manager === "pip" ? { ...one, name: normal(one.name) } : one))); // these were shown already
+      fresh.push(...await freshOnes(manager, added.filter((one) => !known.has(key(one)) && !sneaked.has(one.name))));
+      const concerns = [...fresh, ...reviews.flatMap(({ name, concerns: some }) => some.map((text) => `${name}: ${text}`)), ...problems.filter((problem) => !known.has(key(problem))).map(({ text }) => text), ...added.filter((one) => tool.genuine && one.from && !tool.genuine(one)).map((one) => `${one.name} does not come from the public registry, but from ${one.from.slice(0, 120)}`)];
       if (concerns.length && !await confirm?.(concerns)) throw Object.assign(new Error(`Nothing was installed: ${concerns.slice(0, 3).join("; ")}`), { concerns });
 
       // Everything is fine: the lists go into the agents' copy, the packages into the folder of this run.
@@ -273,8 +326,11 @@ export async function installPackages(run, { manager, folder = ".", dev = false,
         const target = path.join(root, name);
         const text = await readFile(path.join(workspace, name));
         if (await realpath(path.dirname(target)).catch(() => "") !== path.dirname(target) || (await lstat(target).catch(() => undefined))?.isSymbolicLink()) continue;
+        // What an agent wrote into a list before this stays unapproved, so /auto apply still asks.
+        const original = await git(run.source, ["rev-parse", "--verify", "--quiet", `${run.baseHead}:${name}`], false);
+        const started = await readFile(target).then(blob, () => undefined);
+        if (name in state.lists ? state.lists[name] === started : started === undefined || original === started) state.lists[name] = blob(text);
         if (!text.equals(await readFile(target).catch(() => Buffer.alloc(0)))) await writeFile(target, text);
-        state.lists[name] = digest(text);
       }
       if (wanted) for (const name of new Set([...copies, path.join(at, wanted)])) {
         if (!await exists(path.join(workspace, name))) continue;
@@ -295,3 +351,68 @@ export async function installPackages(run, { manager, folder = ".", dev = false,
     }
   }, { wait: 0, purpose: "An installation" });
 }
+
+export async function forgetPackages(run) {
+  await execute("chmod", ["-R", "u+w", run.packages]); // Go makes its folders read-only
+  await rm(run.packages, { recursive: true, force: true });
+}
+
+// ---- Who decides
+
+export const AUTOMATIC_LIMIT = 10; // packages that a rule may add in one session, before the owner is asked again
+
+// "/install zod left-pad@1.3.0 --dev --in packages/web --with npm"
+export function parseInstall(text) {
+  const words = text.split(/\s+/).filter(Boolean);
+  const request = { packages: [], dev: false };
+  while (words.length) {
+    const word = words.shift();
+    if (word === "--dev") request.dev = true;
+    else if (word === "--in" || word === "--with") { const value = words.shift(); if (!value) throw new Error(`${word} needs a value`); request[word === "--in" ? "folder" : "manager"] = value; }
+    else if (word.startsWith("-")) throw new Error(`/install does not know ${word}. It takes --dev, --in <folder> and --with <${Object.keys(MANAGERS).join("|")}>`);
+    else request.packages.push(word);
+  }
+  return request;
+}
+
+// One request, from the owner or from an agent. Fixed rules decide, or the owner through `choose(lines)`, which answers
+// "yes", "always" (from now on, packages without a concern need no question) or "no".
+export async function requestInstall(run, { packages: names = [], folder = ".", dev = false, manager: wanted }, { by, choose, tell = () => {}, signal, review = reviewPackage, install = installPackages }) {
+  const manager = await managerOf(run.workspace, folder, wanted);
+  names.forEach((name) => parsePackage(manager, name)); // before anything is sent out
+  tell(names.length ? `Checking ${names.join(", ")}` : "Checking what the project lists");
+  const packages = await Promise.all([...new Set(names)].map((name) => review(manager, name)));
+  const blocked = packages.find((one) => one.blocked);
+  const log = (allowed, reason) => run.log.append("install.decided", { manager, by, packages: packages.map(key), allowed, reason });
+  if (blocked) { await log(false, blocked.blocked); throw new Error(`Not installed: ${blocked.blocked}`); }
+
+  const permissions = await permissionsOf(run.home, run.source);
+  const approved = (one) => permissions.packages.includes(`${manager}:${key(one)}`);
+  const open = packages.filter((one) => !approved(one));
+  const concerns = open.flatMap((one) => one.concerns.map((text) => `${key(one)}: ${text}`));
+  const automatic = (await run.log.read()).filter((event) => event.type === "packages.installed" && event.data.by === "rule").reduce((sum, event) => sum + event.data.packages.length, 0);
+  let decidedBy = by === "owner" ? "owner" : "rule";
+  const tired = automatic + packages.length > AUTOMATIC_LIMIT;
+  const ask = concerns.length > 0 || (by !== "owner" && (tired || (!permissions.install && (open.length > 0 || !names.length))));
+  const use = ({ downloads }) => (downloads === undefined ? "" : `, ${downloads.toLocaleString("en")} downloads a week`);
+  const remember = async (also = {}) => savePermissions(run.home, run.source, { ...await permissionsOf(run.home, run.source), packages: [...new Set([...permissions.packages, ...packages.map((one) => `${manager}:${key(one)}`)])], ...also });
+  if (ask) {
+    const answer = await choose?.([
+      `${by === "owner" ? "Install" : "The AI wants to install"} ${names.length ? "" : `everything listed in ${MANAGERS[manager].list}`}${packages.map((one) => `${key(one)}${use(one)}`).join("; ")}`,
+      ...concerns,
+      ...(tired && !concerns.length ? [`${automatic} packages were installed without a question in this session already`] : []),
+    ], { always: !permissions.install && !concerns.length && by !== "owner" }) ?? "no";
+    if (answer === "no") { await log(false, "the owner said no"); throw new Error(by === "owner" ? "Nothing was installed" : "The owner does not want this package. Work without it, or explain in your summary why it is needed"); }
+    decidedBy = "owner";
+    await remember(answer === "always" ? { install: true } : {});
+  } else if (by === "owner" && open.length) await remember();
+  await log(true, decidedBy === "owner" ? "the owner" : open.length ? "no concern, and the owner allows such packages" : "the owner approved exactly this before");
+  tell(names.length ? `Installing ${packages.map(key).join(", ")}` : "Installing what the project lists");
+  return install(run, { manager, folder, dev, packages }, {
+    by: decidedBy, signal,
+    confirm: async (found) => (await choose?.(["What arrived needs your decision:", ...found.slice(0, 12), ...(found.length > 12 ? [`and ${found.length - 12} more`] : [])], {}) ?? "no") !== "no",
+  });
+}
+
+// The command that brings the owner's own folder up to date after /apply.
+export const OWNER_COMMAND = { npm: "npm install", pip: "python3 -m pip install -r requirements.txt", go: "go mod download", cargo: "cargo fetch" };
