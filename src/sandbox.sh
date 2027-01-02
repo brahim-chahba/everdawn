@@ -16,6 +16,9 @@ discard=${EVERDAWN_SANDBOX_DISCARD:-0}
 
 # Per process, over all its threads; builds use several at once.
 cpu=$((timeout_s * 4))
+direct=${EVERDAWN_SANDBOX_DIRECT:-0}
+fsize=67108864
+[ "$direct" != 1 ] || fsize=2147483648
 root=$(realpath "$(mktemp -d "${TMPDIR:-/tmp}/everdawn-sandbox.XXXXXX")")
 layers=$root.layers
 mkdir "$layers"
@@ -28,7 +31,7 @@ else
   net_args="--net"
 fi
 
-network=$network cpu=$cpu unshare --user --map-root-user --mount --pid --fork $net_args sh -eu -c '
+network=$network cpu=$cpu direct=$direct fsize=$fsize unshare --user --map-root-user --mount --pid --fork $net_args sh -eu -c '
   root=$1
   workspace=$2
   quota_mb=$3
@@ -49,10 +52,14 @@ network=$network cpu=$cpu unshare --user --map-root-user --mount --pid --fork $n
   mount -o remount,bind,ro "$root/etc"
   # Commands work on a RAM copy capped at current size + quota, so they cannot fill the host disk.
   used_kb=$(du -sk --exclude=.git "$workspace" | cut -f1)
-  mount -t tmpfs -o "size=$((used_kb + quota_mb * 1024))k,mode=755" tmpfs "$root/workspace"
-  rsync -rlpt --exclude=/.git "$workspace/" "$root/workspace/"
+  if [ "$direct" = 1 ]; then
+    mount --bind "$workspace" "$root/workspace" # an installation: a folder of its own, often larger than the memory
+  else
+    mount -t tmpfs -o "size=$((used_kb + quota_mb * 1024))k,mode=755" tmpfs "$root/workspace"
+    rsync -rlpt --exclude=/.git "$workspace/" "$root/workspace/"
+  fi
   # Host-side git trusts .git/config (fsmonitor, hooks, filters), so commands may only read it.
-  if [ -d "$workspace/.git" ]; then
+  if [ -d "$workspace/.git" ] && [ "$direct" != 1 ]; then
     mkdir "$root/workspace/.git"
     mount --bind "$workspace/.git" "$root/workspace/.git"
     mount -o remount,bind,ro "$root/workspace/.git"
@@ -61,19 +68,30 @@ network=$network cpu=$cpu unshare --user --map-root-user --mount --pid --fork $n
   # folder of the owner never changes. Where the system has no such layers, the packages can only be read.
   mount -t tmpfs -o "size=${quota_mb}m,mode=755" tmpfs "$layers"
   : > "$layers/keep"
+  activated=""
+  mkdir "$layers/none"
   number=0
-  printf "%s\n" "${EVERDAWN_SANDBOX_PACKAGES:-}" > "$layers/packages"
-  while IFS= read -r folder; do
-    target=$root/workspace/$folder
-    # An agent can replace a parent folder with a link that leads out of the sandbox.
-    [ -n "$folder" ] && [ ! -e "$target" ] && [ ! -L "$target" ] && [ -d "$(dirname "$target")" ] && [ "$(realpath "$(dirname "$target")")" = "$(dirname "$target")" ] || continue
-    from=$EVERDAWN_SANDBOX_SOURCE/$folder
-    [ -d "$from" ] && [ ! -L "$from" ] || continue
+  printf "%s\n" "${EVERDAWN_SANDBOX_LAYERS:-}" > "$layers/list"
+  # Three lines each: where it appears, the folder, and a second folder whose files come first, or nothing.
+  while IFS= read -r at && IFS= read -r from && IFS= read -r first; do
+    target=$root$at
+    case $at in
+      # An agent can replace a parent folder with a link that leads out of the sandbox.
+      /workspace/*) [ ! -e "$target" ] && [ ! -L "$target" ] && [ -d "$(dirname "$target")" ] && [ "$(realpath "$(dirname "$target")")" = "$(dirname "$target")" ] || continue ;;
+      *) mkdir -p "$(dirname "$target")" ;;
+    esac
+    [ ! -L "$from" ] || continue
+    [ -d "$from" ] || { from=$first; first=""; }
+    [ -d "$from" ] || continue
+    [ -d "$first" ] || first=$layers/none
     number=$((number + 1))
-    mkdir "$target" "$layers/$number" "$layers/$number/up" "$layers/$number/work" "$layers/$number/low"
+    mkdir -p "$target"
+    mkdir "$layers/$number" "$layers/$number/up" "$layers/$number/work" "$layers/$number/low" "$layers/$number/first"
     mount --bind "$from" "$layers/$number/low"
     mount -o remount,bind,ro "$layers/$number/low"
-    if [ "${EVERDAWN_SANDBOX_NO_LAYERS:-0}" = 0 ] && mount -t overlay -o "lowerdir=$layers/$number/low,upperdir=$layers/$number/up,workdir=$layers/$number/work" overlay "$target" 2>/dev/null; then
+    mount --bind "$first" "$layers/$number/first"
+    mount -o remount,bind,ro "$layers/$number/first"
+    if [ "${EVERDAWN_SANDBOX_NO_LAYERS:-0}" = 0 ] && mount -t overlay -o "lowerdir=$layers/$number/first:$layers/$number/low,upperdir=$layers/$number/up,workdir=$layers/$number/work" overlay "$target" 2>/dev/null; then
       # Python writes the folder of the project into its programs and into links to the project itself.
       if [ -f "$target/pyvenv.cfg" ]; then
         old=$(printf "%s" "$EVERDAWN_SANDBOX_SOURCE" | sed "s/[][\\.*^\$|]/\\\\&/g")
@@ -85,8 +103,17 @@ network=$network cpu=$cpu unshare --user --map-root-user --mount --pid --fork $n
       mount --bind "$from" "$target"
       mount -o remount,bind,ro "$target"
     fi
-    printf "/%s\n" "$folder" | sed "s/[][\\*?]/\\\\&/g" >> "$layers/keep"
-  done < "$layers/packages"
+    # Like an activated environment. Only here, where it is surely not a folder that an agent made.
+    [ "$(dirname "$at")" != /workspace ] || [ ! -f "$target/pyvenv.cfg" ] || activated=$at/bin:
+    case $at in /workspace/*) printf "%s\n" "${at#/workspace}" | sed "s/[][\\*?]/\\\\&/g" >> "$layers/keep" ;; esac
+  done < "$layers/list"
+  # Where an installation of Go or Rust packages puts them: the folder, and its place.
+  if [ -n "${EVERDAWN_SANDBOX_STORE:-}" ]; then
+    printf "%s\n" "$EVERDAWN_SANDBOX_STORE" > "$layers/store"
+    { IFS= read -r from; IFS= read -r at; } < "$layers/store"
+    mkdir -p "$root$at"
+    mount --bind "$from" "$root$at"
+  fi
   # MCP servers: the verified extension files, read-only at /extension (never inside the workspace).
   if [ -n "$extension_dir" ]; then
     mkdir "$root/extension"
@@ -114,7 +141,8 @@ network=$network cpu=$cpu unshare --user --map-root-user --mount --pid --fork $n
   if [ "$network" != allow ]; then
     ip link set lo up 2>/dev/null || perl -e "\$lo = pack(q(a16sx22), q(lo), 1); socket(S, 2, 2, 0) && ioctl(S, 0x8914, \$lo) or die qq(\$!)" || echo "sandbox: localhost could not be switched on, so tests of servers will fail; installing iproute2 helps" >&2
   fi
-  path=${EVERDAWN_SANDBOX_PATH:+$EVERDAWN_SANDBOX_PATH:}/usr/local/bin:/usr/bin:/bin
+  set -f # the settings in EVERDAWN_SANDBOX_ENV are words, not file patterns
+  path=$activated${EVERDAWN_SANDBOX_PATH:+$EVERDAWN_SANDBOX_PATH:}/usr/local/bin:/usr/bin:/bin
   [ ! -e /bin ] || ln -s usr/bin "$root/bin"
   [ ! -e /lib ] || ln -s usr/lib "$root/lib"
   [ ! -e /lib64 ] || ln -s usr/lib64 "$root/lib64"
@@ -122,8 +150,8 @@ network=$network cpu=$cpu unshare --user --map-root-user --mount --pid --fork $n
   # Not `date`: the wall clock can jump back, on WSL by a second a minute, and a timeout then looked like a kill.
   start=$(cut -d. -f1 /proc/uptime)
   HOME=/tmp PATH=/usr/local/bin:/usr/sbin:/usr/bin:/bin /usr/sbin/chroot "$root" /usr/bin/env -i \
-    HOME=/tmp PATH="$path" LANG=C.UTF-8 \
-    /bin/sh -c '\''cd /workspace && exec /usr/bin/setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs /usr/bin/prlimit --cpu='\''"$cpu:$((cpu + 1))"'\'' --data=2147483648 --fsize=67108864 --nofile=4096 --nproc=256 /usr/bin/timeout -s KILL '\''"$timeout_s"'\'' "$@"'\'' sh "$@" 3>&-
+    HOME=/tmp PATH="$path" LANG=C.UTF-8 ${EVERDAWN_SANDBOX_ENV:-} \
+    /bin/sh -c '\''cd /workspace && exec /usr/bin/setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs /usr/bin/prlimit --cpu='\''"$cpu:$((cpu + 1))"'\'' --data=2147483648 --fsize='\''"$fsize"'\'' --nofile=4096 --nproc=256 /usr/bin/timeout -s KILL '\''"$timeout_s"'\'' "$@"'\'' sh "$@" 3>&-
   code=$?
   elapsed=$(( $(cut -d. -f1 /proc/uptime) - start ))
   set -e
@@ -145,6 +173,6 @@ network=$network cpu=$cpu unshare --user --map-root-user --mount --pid --fork $n
     esac
   fi
   # Hooks advise or block; they never change the workspace, so their writes are thrown away.
-  [ "$discard" = 1 ] || rsync -rlpt --delete --exclude=/.git --exclude-from="$layers/keep" "$root/workspace/" "$workspace/"
+  [ "$discard" = 1 ] || [ "$direct" = 1 ] || rsync -rlpt --delete --exclude=/.git --exclude-from="$layers/keep" "$root/workspace/" "$workspace/"
   exit "$code"
 ' sh "$root" "$workspace" "$quota_mb" "$timeout_s" "$extension_dir" "$discard" "$layers" "$@"

@@ -4,10 +4,13 @@ import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { runAgent } from "./agent.js";
 import { deliver, selfStarting } from "./deliver.js";
+import { COMMANDS, help, TOPICS } from "./help.js";
 import { HIVE_VALUES, hiveChat } from "./hive-chat.js";
+import { forgetPackages, isList, OWNER_COMMAND, parseInstall, requestInstall } from "./install.js";
 import { createProject, detectTests, issueTask, loadIssue, openProject } from "./issue.js";
 import { withLock } from "./lock.js";
 import { packagesMissing } from "./packages.js";
+import { decidesPackages, PERMISSIONS, permissionsOf, savePermissions, whyAskToApply } from "./permissions.js";
 import { assertProvider, login, parseProvider } from "./providers.js";
 import { openRole, roleLogs } from "./roles.js";
 import { c, clean, sunrise, wrap } from "./screen.js";
@@ -30,6 +33,8 @@ const TONES = { accept: c.good, reject: c.bad, refused: c.bad, warn: c.warn, pla
 const minutes = (ms) => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
 const clip = (text, max) => (text.length > max ? `${text.slice(0, Math.max(1, max - 1))}…` : text);
 const say = (text = "") => process.stdout.write(`${text}\n`);
+
+let question; // the one the owner is answering while agents work; the moving line waits for it
 
 // Prints what every agent does as its event log grows, with one moving line below, until `work` ends.
 export async function follow(run, work) {
@@ -65,7 +70,7 @@ export async function follow(run, work) {
   };
   const watching = (async () => {
     // A problem with the log ends the run itself; showing progress must not hide that error.
-    while (!finished) { await update().catch(() => {}); spin(); await new Promise((resolve) => setTimeout(resolve, 250)); }
+    while (!finished) { if (!question) await update().catch(() => {}); if (!question) spin(); await new Promise((resolve) => setTimeout(resolve, 250)); }
   })();
   try { return await work; } finally {
     finished = true;
@@ -87,15 +92,44 @@ export async function perform(run, task, options) {
   process.on("SIGINT", interrupt);
   // Keys pressed meanwhile must not end up in the output; only Ctrl+C counts.
   const { stdin } = process;
-  const keys = (data) => { if (data.includes(3)) interrupt(); };
+  const keys = (data) => {
+    if (data.includes(3)) { interrupt(); question?.answer("no"); return; }
+    const answer = { y: "yes", n: "no", "\r": "no", "\x1b": "no", ...(question?.always ? { a: "always" } : {}) }[String(data).toLowerCase()];
+    // A key that was pressed before the question could be read is no answer.
+    if (answer && question && Date.now() - question.since > 500) question.answer(answer);
+  };
+  const choose = async ([title, ...lines], { always = false } = {}) => {
+    if (!stdin.isTTY || controller.signal.aborted) return "no";
+    try {
+      return await new Promise((resolve) => {
+        question = { always, since: Date.now(), answer: resolve };
+        setTimeout(() => { // after the moving line has stopped
+          process.stdout.write("\r\x1b[2K");
+          say(`\n  ${c.warn("?")} ${clip(clean(title), 400)}${lines.map((line) => `\n${wrap(clip(clean(line), 300), "      ")}`).join("")}`);
+          process.stdout.write(c.sky(`    y yes   ${always ? "a always, when a package has no concern   " : ""}n no  › `));
+        }, 50);
+      }).then((answer) => { say(answer); say(); return answer; });
+    } finally { question = undefined; }
+  };
+  // Helpers and read-only work get no installer, so they cannot ask for one.
+  const context = run.tools ? {} : { install: (args) => requestInstall(run, args, { by: "ai", choose, signal: controller.signal }) };
   if (stdin.isTTY) stdin.setRawMode(true).on("data", keys).resume();
   try {
-    const work = withLock(path.join(run.directory, "writer.lock"), () => runAgent(run, new ToolRunner(run), task, { maxSteps: 30, ...options, signal: controller.signal }), { wait: 0, purpose: "This run" });
+    const work = withLock(path.join(run.directory, "writer.lock"), () => runAgent(run, new ToolRunner(run, context), task, { maxSteps: 30, ...options, signal: controller.signal }), { wait: 0, purpose: "This run" });
     return await follow(run, work);
   } finally {
     process.off("SIGINT", interrupt);
     if (stdin.isTTY) stdin.off("data", keys).pause().setRawMode(false);
   }
+}
+
+// The version of the agents' copy that the owner's files have; undefined when nothing was applied.
+const appliedAt = async (run) => (await run.log.read()).findLast((event) => event.type === "changes.applied")?.data.commit ?? undefined;
+
+// Moves the owner's files from one version of the agents' copy to another. All of it fits, or nothing changes.
+async function put(run, from, to, by) {
+  await pipe(["git", "-C", run.workspace, "diff", "--binary", "--no-ext-diff", "--no-textconv", from, to], ["git", "-C", run.source, "apply"]);
+  await run.log.append("changes.applied", { commit: to === "HEAD" ? null : to, by });
 }
 
 async function changedFiles(run, since = "HEAD") {
@@ -124,31 +158,6 @@ export async function report(run, result) {
 }
 
 const PROMPT = c.sky("› ");
-const COMMANDS = {
-  help: ["", "this list"],
-  open: ["<owner/name, address or folder>", "work on another project; downloads it from GitHub if needed"],
-  create: ["<folder>", "start a new, empty project on this computer"],
-  ask: ["<question>", "ask about the project; nothing is changed"],
-  mode: ["[solo|review|team|parallel]", "how many agents work, and who checks"],
-  model: ["[provider:model]", "which AI does the work"],
-  hive: ["[command]", "work on this project with other people"],
-  critic: ["[provider:model|off]", "which AI checks the finished work, by running it"],
-  login: ["[claude|codex]", "sign in to that AI"],
-  tests: ["[command]", "the command that must pass, for example npm test"],
-  issue: ["<address, number or file>", "solve an issue and prepare a branch"],
-  diff: ["", "what changed so far"],
-  apply: ["", "put the changes into your project's files"],
-  branch: ["[name]", "put the changes on a new branch of your project"],
-  pr: ["", "push that branch and open a pull request on GitHub"],
-  undo: ["", "throw all changes of this session away"],
-  demo: ["<name>", "show what Everdawn can do, on example projects"],
-  watch: ["", "open Mission Control in the browser"],
-  runs: ["", "earlier sessions of this project"],
-  resume: ["<number>", "continue an earlier session"],
-  new: ["", "start a new session from the project's last commit"],
-  exit: ["", "leave"],
-};
-
 // Tokens as measured with Claude Haiku 5.5 on 25 December 2026.
 const DEMOS = {
   escape: { args: ["escape"], text: "an attack on the old version and on today's; 1 minute, 0 tokens" },
@@ -164,6 +173,8 @@ const VALUES = {
   model: PROVIDERS,
   critic: [["off", "the mode decides who checks"], ...PROVIDERS],
   hive: HIVE_VALUES,
+  help: [...Object.entries(TOPICS).map(([name, [text]]) => [name, text]), ...Object.entries(COMMANDS).map(([name, [, text]]) => [name, text])],
+  auto: [["on", "installs and applies without a question, when the rules allow it"], ["off", "always ask"], ...Object.entries(PERMISSIONS).flatMap(([name, text]) => [[`${name} on`, text], [`${name} off`, "ask first"]])],
 };
 
 // `solo` means no check, so the critic waits until another mode is chosen.
@@ -235,7 +246,7 @@ export async function startShell(directory, firstCommand) {
     say(c.dim(`  folder   ${project}`));
     if (stale) say(c.warn(`  Could not bring it up to date, so this is the last downloaded version: ${clean(stale)}`));
     if (await git(project, ["status", "--short"])) say(c.warn("  You have uncommitted changes. The agents work from your last commit and will not see them."));
-    if (await packagesMissing(project)) say(c.warn("  The packages of this project are not installed, so its tests cannot run. Run npm install in its folder (or what the project uses)."));
+    if (await packagesMissing(project)) say(c.warn("  The packages of this project are not installed, so its tests cannot run. /install gets them for this session, or install them in its folder yourself."));
     say(c.dim("  Describe a change in your own words, or type / for commands. The agents work on a private copy."));
   };
   // A project named on the command line must open; without one, Everdawn also starts outside a project.
@@ -278,8 +289,39 @@ export async function startShell(directory, firstCommand) {
     say();
     const result = await perform(current, text, work(settings.mode, command, settings.critic));
     const files = await report(current, result);
-    if (files.length) say(c.dim("  /diff shows it, /apply puts it into your project, /branch makes a branch, or just say what to change"));
+    const applied = files.length > 0 && await applyAlone(current, result);
+    if (files.length && !applied) say(c.dim("  /diff shows it, /apply puts it into your project, /branch makes a branch, or just say what to change"));
     if (current.team) await others.after(result.summary).catch((error) => say(c.warn(`  The hive could not be checked: ${clean(error.message)}`)));
+  }
+
+  // The rule /auto apply: exactly the version that was checked, and only when nothing about it needs the owner's eyes.
+  async function applyAlone(current, result) {
+    if (!(await permissionsOf(home, current.source)).apply) return false;
+    const since = await appliedAt(current) ?? "HEAD";
+    const checked = result.verified === true ? (await current.log.read()).findLast((event) => event.type === "verification.completed")?.data.commit : undefined;
+    const to = checked ?? await checkpoint(current, "apply");
+    const changes = (await git(current.workspace, ["diff", "--name-status", "--no-renames", "-z", since, to])).split("\0").filter(Boolean);
+    const files = changes.flatMap((status, index) => (index % 2 ? [] : [{ status, name: changes[index + 1] }]));
+    if (!files.length) return false;
+    const names = files.map(({ name }) => name);
+    const installed = await readFile(path.join(current.packages, "state.json"), "utf8").then((text) => JSON.parse(text).lists, () => ({}));
+    const lists = [];
+    for (const name of names) {
+      if (decidesPackages(name)) lists.push(name);
+      else if (isList(name) && !(Object.hasOwn(installed, name) && installed[name] === await git(current.workspace, ["rev-parse", `${to}:${name}`], false))) lists.push(name);
+    }
+    const why = whyAskToApply({ verified: Boolean(checked), automation: selfStarting(names), deleted: files.filter(({ status }) => status === "D").map(({ name }) => name), lists });
+    await current.log.append("apply.decided", { allowed: !why.length, reasons: why });
+    if (why.length) { say(c.warn(`  Not applied by itself: ${clean(why.join("; "))}`)); return false; }
+    try { await put(current, since, to, "rule"); } catch (error) { say(c.warn(`  Not applied by itself: ${clean(error.message)}`)); return false; }
+    say(`  ${c.good("✔")} In your files now, as /auto apply allows: ${names.length} file${names.length > 1 ? "s" : ""}. ${c.dim("Nothing is committed; /undo takes it back.")}`);
+    await remindPackages(current);
+    return true;
+  }
+
+  async function remindPackages(current) {
+    const added = await readFile(path.join(current.packages, "state.json"), "utf8").then((text) => JSON.parse(text).added, () => []);
+    for (const manager of new Set(added.map((one) => one.manager))) say(c.dim(`  New packages: run ${OWNER_COMMAND[manager]} in your folder.`));
   }
 
   // The planner splits a goal into tasks for people; nothing is written.
@@ -295,7 +337,31 @@ export async function startShell(directory, firstCommand) {
 
   const actions = {
     async hive(text) { await (await team()).run(text); },
-    help: () => { for (const [name, [args, text]] of Object.entries(COMMANDS)) say(`  ${c.sky(`/${name}`.padEnd(8))} ${c.light(args.padEnd(30))} ${c.dim(text)}`); },
+    help: (text) => say(help(text)),
+    async install(text) {
+      const request = parseInstall(text);
+      const current = await session();
+      const choose = async ([title, ...lines]) => {
+        say(`\n  ${c.warn("?")} ${clip(clean(title), 400)}${lines.map((line) => `\n${wrap(clip(clean(line), 300), "      ")}`).join("")}`);
+        return /^y(es)?$/i.test(await ask("  Install it anyway? [y/N] ") ?? "") ? "yes" : "no";
+      };
+      const result = await withLock(path.join(current.directory, "writer.lock"), () => requestInstall(current, request, { by: "owner", choose, tell: (line) => say(c.dim(`  ${clean(line)} …`)) }), { wait: 0, purpose: "This run" });
+      say(`  ${c.good("✔")} Installed for this session: ${result.packages.length ? result.packages.join(", ") : "what the project lists"}${c.dim(`, ${result.added} new package${result.added === 1 ? "" : "s"} in total, no known malware`)}`);
+      say(c.dim(`  Your own folder does not have them yet: ${result.packages.length ? "after /apply, " : ""}run ${OWNER_COMMAND[result.manager]} there.`));
+    },
+    async auto(text) {
+      needProject();
+      const [, name, value] = /^(?:(install|apply)\s+)?(on|off)$/.exec(text) ?? [];
+      if (text && !value) throw new Error("Use /auto on, /auto off, /auto install on or /auto apply on");
+      const now = await permissionsOf(home, project);
+      if (value) for (const one of name ? [name] : Object.keys(PERMISSIONS)) now[one] = value === "on";
+      if (text === "off") now.packages = [];
+      if (value) await savePermissions(home, project, now);
+      say(`  In ${path.basename(project)}, without a question:`);
+      for (const [one, about] of Object.entries(PERMISSIONS)) say(`  ${now[one] ? c.good(`● ${one.padEnd(8)}`) : c.dim(`○ ${one.padEnd(8)}`)} ${now[one] ? "on " : c.dim("off")}  ${c.dim(about)}`);
+      if (now.packages.length) say(c.dim(`  Approved by you: ${now.packages.slice(-8).join(", ")}${now.packages.length > 8 ? ` and ${now.packages.length - 8} more` : ""}`));
+      say(c.dim("  A pull request and everything unclear always ask. /help permissions explains the rules."));
+    },
     async open(text) {
       if (!text) throw new Error("Name a project: /open owner/name, /open https://github.com/owner/name or /open <folder>");
       say(c.dim("  Opening …"));
@@ -346,17 +412,16 @@ export async function startShell(directory, firstCommand) {
     async apply() {
       const current = needRun();
       // What an earlier /apply of this session put there is in the project already.
-      const since = current.applied ?? "HEAD";
+      const since = await appliedAt(current) ?? "HEAD";
       const files = await changedFiles(current, since);
       if (!files.length) throw new Error("There is nothing to apply");
       const last = (await current.log.read()).findLast((event) => event.type === "run.completed");
       say(`  ${files.length} file${files.length > 1 ? "s" : ""} in ${current.source}: ${files.slice(0, 8).map(({ name }) => clean(name)).join(", ")}${files.length > 8 ? " …" : ""}${last?.data.verified ? "" : c.warn("  (not checked)")}`);
       warnAutomation(selfStarting(files.map(({ name }) => name)));
       if (!/^y(es)?$/i.test(await ask("  Change these files in your project? [y/N] ") ?? "")) { say(c.dim("  Nothing changed.")); return; }
-      await git(current.workspace, ["add", "--all", "--intent-to-add"]);
-      try { await pipe(["git", "-C", current.workspace, "diff", "--binary", since], ["git", "-C", current.source, "apply"]); } finally { await git(current.workspace, ["reset", "--quiet", "--mixed", "HEAD"]); }
-      current.applied = await checkpoint(current, "applied");
-      say(c.good("  Done. Look at it with git diff; nothing is committed."));
+      await put(current, since, await checkpoint(current, "applied"), "owner");
+      say(c.good("  Done. Look at it with git diff; nothing is committed. /undo takes it back."));
+      await remindPackages(current);
     },
     async branch(text) { await hand(needRun(), { branch: text || undefined }); },
     async pr() {
@@ -364,7 +429,17 @@ export async function startShell(directory, firstCommand) {
       if (!/^y(es)?$/i.test(await ask("  Push a branch and open a pull request on GitHub? [y/N] ") ?? "")) { say(c.dim("  Nothing was sent.")); return; }
       await hand(current, { pr: true, issue: current.issue });
     },
-    async undo() { await rollback(needRun()); delete run.applied; say("  All changes of this session are gone. Your project was never touched."); },
+    async undo() {
+      const current = needRun();
+      const applied = await appliedAt(current);
+      if (applied) {
+        if (!/^y(es)?$/i.test(await ask("  Also take the applied changes out of your project? [y/N] ") ?? "")) { say(c.dim("  Nothing changed.")); return; }
+        await put(current, applied, "HEAD", "owner");
+      }
+      await rollback(current);
+      await forgetPackages(current);
+      say(`  All changes of this session are gone. ${applied ? "Your files are as they were before /apply." : "Your project was never touched."}`);
+    },
     async demo(text) {
       if (!Object.hasOwn(DEMOS, text)) {
         for (const [name, { text: about }] of Object.entries(DEMOS)) say(`  ${c.sky(name.padEnd(15))} ${c.dim(about)}`);

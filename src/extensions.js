@@ -208,6 +208,7 @@ function checkExtension(extension, tool, args, approved) {
     const action = tool === "remove" ? "filesystem.remove" : "filesystem.write";
     if (needs(action)) return `${action} requires explicit approval`;
   }
+  if (tool === "install" && network.allow.length === 0) return "install needs the network, which is not in capabilities.network.allow";
   if (tool === "exec" || tool === "test") {
     const program = path.posix.basename(String(args.command?.[0] ?? ""));
     if (!commands.includes(program)) return `command ${program} is not in capabilities.commands`;

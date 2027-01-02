@@ -52,6 +52,7 @@ export async function loadRun(id, home = homeDirectory()) {
     home,
     directory,
     workspace: path.join(directory, "workspace"),
+    packages: path.join(directory, "packages"), // installed for this run only (install.js)
     log: new EventLog(path.join(directory, "events.jsonl")),
   };
 }

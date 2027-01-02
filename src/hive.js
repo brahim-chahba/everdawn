@@ -274,6 +274,8 @@ export async function openHive(source, home) {
 
   const treeOf = (at) => g(["rev-parse", `${at}^{tree}`]);
 
+  let packages; // what was installed for the session whose work is compared
+
   // My unfinished work: the project on disk together with what the AI has ready in its copy, as a commit on top of the
   // last version in common with everybody. If the two do not fit together, the owner's files count (`clash`).
   async function mine({ main, me }, run) {
@@ -283,6 +285,7 @@ export async function openHive(source, home) {
     let tree = await projectTree();
     let session;
     let clash = false;
+    packages = run?.packages;
     if (run) {
       const made = await sessionCommit(run, me);
       session = await treeOf(made);
@@ -322,7 +325,7 @@ export async function openHive(source, home) {
       await g(["read-tree", tree], true, index);
       await g(["checkout-index", "--all", `--prefix=${workspace}/`], true, index);
       // Teammates' code: only ever in the sandbox, without network, home folder or keys.
-      const result = await new ToolRunner({ source, workspace }).exec({ command }, { seconds: 300 });
+      const result = await new ToolRunner({ source, workspace, packages }).exec({ command }, { seconds: 300 });
       if (result.stopReason === "sandbox-error") throw new Error(`The sandbox failed: ${cutMiddle(result.stderr, 500)}`);
       return { ok: result.code === 0, output: cutMiddle(`${withoutPassedTests(result.stdout)}\n${result.stderr}${result.hint ? `\n${result.hint}` : ""}`.trim(), 3_000) };
     } finally { await rm(folder, { recursive: true, force: true }); }

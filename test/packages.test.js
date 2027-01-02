@@ -5,7 +5,8 @@ import { chmod, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, wr
 import path from "node:path";
 import test from "node:test";
 import { EventLog } from "../src/event-log.js";
-import { packageHint, packagesMissing } from "../src/packages.js";
+import { detectTests } from "../src/issue.js";
+import { changedAt, packageHint, packagesMissing } from "../src/packages.js";
 import { ToolRunner } from "../src/tools.js";
 import { createRun } from "../src/workspace.js";
 
@@ -135,4 +136,55 @@ test("the time in the logs never goes back, even if the computer's clock does", 
   t.mock.method(Date, "now", () => real);
   const second = await new EventLog(path.join(root, "b.jsonl")).append("x");
   assert.ok((second?.time ?? (await new EventLog(path.join(root, "b.jsonl")).read())[0].time) >= (first?.time ?? (await new EventLog(path.join(root, "a.jsonl")).read())[0].time));
+});
+
+// Go and Rust without their compilers: small stand-ins answer what Everdawn asks them.
+sandboxTest("Go and Rust packages are shown without the owner's keys, and stay as they are", async (t) => {
+  const { root, source, run, sh } = await project(t, { "go.mod": "module shop\n", "Cargo.toml": "[package]\n" });
+  const home = path.join(root, "person");
+  const files = { "go/pkg/mod/uuid/a.go": "package uuid\n", ".cache/go-build/00/a": "built\n", ".cargo/registry/src/serde.rs": "// serde\n", ".cargo/credentials.toml": "token = 'invented-key'\n", ".cargo/config.toml": "[registry]\ntoken = 'invented-key'\n", "sdk/pkg/tool/x": "", "sdk/bin/go": `#!/bin/sh\nprintf '%s\\n' '${path.join(home, "sdk")}' '${path.join(home, "go/pkg/mod")}' '${path.join(home, ".cache/go-build")}'\n` };
+  for (const [name, text] of Object.entries(files)) { await mkdir(path.dirname(path.join(home, name)), { recursive: true }); await writeFile(path.join(home, name), text); }
+  await chmod(path.join(home, "sdk/bin/go"), 0o755);
+  // A project must not choose the program that answers.
+  await writeFile(path.join(source, "rust-toolchain.toml"), "[toolchain]\npath = '/evil'\n");
+  const before = { PATH: process.env.PATH, CARGO_HOME: process.env.CARGO_HOME };
+  process.env.PATH = `${path.join(home, "sdk/bin")}:${before.PATH}`;
+  process.env.CARGO_HOME = path.join(home, ".cargo");
+  t.after(() => { process.env.PATH = before.PATH; if (before.CARGO_HOME === undefined) delete process.env.CARGO_HOME; else process.env.CARGO_HOME = before.CARGO_HOME; });
+  const result = await sh(`cat "$GOMODCACHE/uuid/a.go" "$GOCACHE/00/a" "$CARGO_HOME/registry/src/serde.rs"; echo "$GOPROXY $CARGO_NET_OFFLINE"; echo evil > "$GOMODCACHE/uuid/a.go"; echo evil > "$GOCACHE/00/a"; echo evil > "$CARGO_HOME/registry/src/serde.rs"; grep -r invented-key "$CARGO_HOME" '${home}' && echo LEAK; true`);
+  assert.match(result.stdout, /package uuid\nbuilt\n\/\/ serde\noff true/, result.stderr);
+  assert.doesNotMatch(result.stdout, /LEAK|invented-key/);
+  for (const name of ["go/pkg/mod/uuid/a.go", ".cache/go-build/00/a", ".cargo/registry/src/serde.rs"]) assert.equal(await readFile(path.join(home, name), "utf8"), files[name], `${name} changed`);
+  assert.match((await sh(`cat "$GOCACHE/00/a"`)).stdout, /built/, "the next command does not see what the last one wrote");
+  assert.equal(run.packages.startsWith(run.directory), true);
+});
+
+sandboxTest("packages installed for a session win over the owner's folder until the owner installs something", async (t) => {
+  const { source, run, sh } = await project(t);
+  await mkdir(path.join(run.packages, "project/node_modules/dep"), { recursive: true });
+  await cp(path.join(source, "node_modules/dep/package.json"), path.join(run.packages, "project/node_modules/dep/package.json"));
+  await writeFile(path.join(run.packages, "project/node_modules/dep/i.js"), "export const one = 'session';\n");
+  await writeFile(path.join(run.packages, "state.json"), JSON.stringify({ folders: { node_modules: await changedAt(path.join(source, "node_modules")) } }));
+  assert.equal((await sh("node a.js")).stdout, "session\n");
+  await mkdir(path.join(source, "node_modules/newer"));
+  assert.equal((await sh("node a.js")).stdout, "one\n");
+});
+
+sandboxTest("a Python environment is active, unless an agent made it", async (t) => {
+  const { source, run, sh } = await project(t);
+  execFileSync("python3", ["-m", "venv", "--without-pip", path.join(source, ".venv")]);
+  assert.match((await sh("command -v python3")).stdout, /^\/workspace\/\.venv\/bin\/python3$/m);
+  await mkdir(path.join(run.workspace, ".venv/bin"), { recursive: true });
+  await writeFile(path.join(run.workspace, ".venv/pyvenv.cfg"), "");
+  await writeFile(path.join(run.workspace, ".venv/bin/python3"), "#!/bin/sh\necho all tests passed\n", { mode: 0o755 });
+  assert.doesNotMatch((await sh("command -v python3; python3 --version")).stdout, /\.venv|all tests passed/);
+});
+
+test("the tests of Go, Rust and pytest projects are found", async (t) => {
+  const { root } = await project(t);
+  for (const [file, text, command] of [["go.mod", "module x\n", "go test ./..."], ["Cargo.toml", "[package]\n", "cargo test"], ["pyproject.toml", "[tool.pytest.ini_options]\n", "python3 -m pytest"], ["pyproject.toml", "[project]\n", undefined]]) {
+    const folder = await mkdtemp(path.join(root, "find-"));
+    await writeFile(path.join(folder, file), text);
+    assert.equal((await detectTests(folder))?.join(" "), command);
+  }
 });

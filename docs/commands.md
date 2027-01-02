@@ -1,6 +1,6 @@
 # Commands
 
-[README](../README.md) · [Commands](commands.md) · [Configuration](configuration.md) · [Hive](hive.md) · [How it works](how-it-works.md) · [Threat model](threat-model.md) · [Extensions](extensions.md) · [Evaluation](evaluation.md)
+[README](../README.md) · [Commands](commands.md) · [Packages and permissions](packages.md) · [Configuration](configuration.md) · [Hive](hive.md) · [How it works](how-it-works.md) · [Threat model](threat-model.md) · [Extensions](extensions.md) · [Evaluation](evaluation.md)
 
 ## In the terminal
 
@@ -17,16 +17,19 @@ Run `everdawn` in a git project, then type a request or a command. Tab completes
 | `/critic [provider:model\|off]` | Which AI checks the finished work, by running it |
 | `/login [claude\|codex]` | Sign in to that AI |
 | `/tests [command]` | The command that must pass, for example `npm test` |
+| `/install [names] [--dev] [--in folder]` | Add packages, checked first; without names, what the project lists: [packages](packages.md) |
+| `/auto [install\|apply] [on\|off]` | What Everdawn may do without asking: [permissions](packages.md#work-without-questions) |
 | `/issue <address, number or file>` | Solve an issue and prepare a branch |
 | `/diff` | What changed so far |
 | `/apply` | Put the changes into your project's files |
 | `/branch [name]` | Put the changes on a new branch |
 | `/pr` | Push that branch and open a pull request |
-| `/undo` | Throw away all changes of this session |
+| `/undo` | Throw away all changes of this session, also applied ones |
 | `/demo <name>` | Show what Everdawn can do, on example projects |
 | `/watch` | Open Mission Control in the browser |
 | `/runs`, `/resume <number>`, `/new` | Earlier sessions, continue one, start fresh |
-| `/help`, `/exit` | The list of commands, leave |
+| `/help [command or topic]` | The list of commands, or one of them with examples. Topics: `start`, `safety`, `packages`, `permissions`, `problems` |
+| `/exit` | Leave |
 
 Ctrl+C stops the agents; twice leaves.
 
@@ -34,6 +37,7 @@ Ctrl+C stops the agents; twice leaves.
 
 | Command | Purpose |
 |---|---|
+| `help [command or topic]` | The same help as in the terminal |
 | `join [owner/name, address or folder]` | Join the [hive](hive.md) of a project |
 | `create <repo> [--profile …] [--provider …]` | New run on a private clone |
 | `run <id> <task> [--max-steps N] [--max-tokens N] [--max-seconds N]` | Autonomous agent loop, stopped at its limits. In `--max-tokens`, a token read from the provider's cache counts as a tenth |
